@@ -1,3 +1,5 @@
+import { normalizeResourceUrl, parseResourceUrl } from "./url-utils.js";
+
 const STORAGE_KEY = "linkkeeper.mock.v1";
 const STATUS = ["待閱讀", "進行中", "已完成", "暫不處理"];
 const validDueDate = value => value == null || /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -19,9 +21,9 @@ function seed() {
     { id: "folder_work", name: "工作參考", parentId: null, sortOrder: 2, isSystem: false, status: "待閱讀", dueDate: yesterday(), completedAt: null, createdAt: now, updatedAt: now }
   ];
   const tags = [
-    { id: "tag_ideas", name: "靈感", color: "#8072d9", createdAt: now, updatedAt: now },
-    { id: "tag_read", name: "待看", color: "#d58b41", createdAt: now, updatedAt: now },
-    { id: "tag_tools", name: "工具", color: "#398e80", createdAt: now, updatedAt: now }
+    { id: "tag_ideas", name: "靈感", createdAt: now, updatedAt: now },
+    { id: "tag_read", name: "待看", createdAt: now, updatedAt: now },
+    { id: "tag_tools", name: "工具", createdAt: now, updatedAt: now }
   ];
   const resources = [
     { id: "resource_1", url: "https://www.youtube.com/watch?v=design", normalizedUrl: "https://www.youtube.com/watch?v=design", sourceHost: "youtube.com", sourceSite: "YouTube", title: "用留白建立視覺節奏", description: "記下這支影片的版面節奏與資訊層級，整理作品集時參考。", folderId: "folder_design", tagIds: ["tag_ideas", "tag_read"], status: "進行中", dueDate: yesterday(), completedAt: null, aiSummary: null, aiSuggestedTags: [], aiGeneratedAt: null, createdAt: now, updatedAt: now },
@@ -67,12 +69,13 @@ export const mockDataService = {
   async getSnapshot() { await pause(); if (!navigator.onLine) throw new Error("目前無法連線；請確認網路後重試。"); return copy(db); },
   async saveResource(input, id = null) {
     await pause(); requireOnline();
-    let parsedUrl;
-    try { parsedUrl = new URL(String(input.url || "").trim()); } catch { throw new Error("請輸入有效的 http:// 或 https:// 網址。"); }
-    if (!["http:", "https:"].includes(parsedUrl.protocol) || !input.folderId || !db.folders.some(f => f.id === input.folderId)) throw new Error("收藏欄位不完整或網址格式不正確。");
+    const storedUrl = String(input.url || "").trim();
+    if (!storedUrl || storedUrl.length > 2048) throw new Error("請輸入文字或網址（最多 2048 個字元）。");
+    const parsedUrl = parseResourceUrl(input.normalizedUrl || normalizeResourceUrl(storedUrl));
+    if (!input.folderId || !db.folders.some(f => f.id === input.folderId)) throw new Error("收藏欄位不完整。");
     if (!STATUS.includes(input.status) || !Array.isArray(input.tagIds) || !validDueDate(input.dueDate)) throw new Error("收藏進度、標籤或期限格式不正確。");
     const now = stamp(); const prior = db.resources.find(x => x.id === id);
-    const item = { ...input, id: id || uid("resource"), createdAt: prior?.createdAt || now, updatedAt: now, completedAt: input.status === "已完成" ? (prior?.completedAt || now) : null };
+    const item = { ...input, url: storedUrl, normalizedUrl: parsedUrl?.url || null, sourceHost: parsedUrl?.host || "", sourceSite: parsedUrl?.site || "", id: id || uid("resource"), createdAt: prior?.createdAt || now, updatedAt: now, completedAt: input.status === "已完成" ? (prior?.completedAt || now) : null };
     if (prior) db.resources = db.resources.map(x => x.id === id ? item : x); else db.resources.unshift(item);
     persist(); return copy(item);
   },
@@ -121,11 +124,11 @@ export const mockDataService = {
     }));
     persist();
   },
-  async saveTag(name, id = null, color = null) {
+  async saveTag(name, id = null) {
     await pause(); requireOnline(); const now = stamp(), prior = db.tags.find(t => t.id === id);
     if (!name.trim()) throw new Error("請輸入標籤名稱。");
     if (db.tags.some(tag => tag.id !== id && tag.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase())) throw new Error("這個標籤名稱已存在。");
-    const item = { id: id || uid("tag"), name: name.trim(), color: color || prior?.color || null, createdAt: prior?.createdAt || now, updatedAt: now };
+    const item = { id: id || uid("tag"), name: name.trim(), createdAt: prior?.createdAt || now, updatedAt: now };
     if (prior) { db.tags = db.tags.map(t => t.id === id ? item : t); }
     else db.tags.push(item);
     persist(); return copy(item);
