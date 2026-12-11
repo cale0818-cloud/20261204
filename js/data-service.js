@@ -1,6 +1,7 @@
 import { normalizeResourceUrl, parseResourceUrl } from "./url-utils.js";
 
 const STORAGE_KEY = "linkkeeper.mock.v1";
+const LEGACY_MIGRATION_KEY = "linkkeeper.local-data-migrated-to.v1";
 const STATUS = ["待閱讀", "進行中", "已完成", "暫不處理"];
 const validDueDate = value => value == null || /^\d{4}-\d{2}-\d{2}$/.test(value);
 const today = () => {
@@ -31,39 +32,92 @@ function seed() {
     { id: "resource_3", url: "https://www.instagram.com/", normalizedUrl: "https://www.instagram.com/", sourceHost: "instagram.com", sourceSite: "Instagram", title: "品牌色彩靈感收藏", description: "觀察品牌如何使用低飽和色彩。", folderId: "folder_design", tagIds: ["tag_ideas"], status: "待閱讀", dueDate: null, completedAt: null, aiSummary: null, aiSuggestedTags: [], aiGeneratedAt: null, createdAt: new Date(Date.now() - 172800000).toISOString(), updatedAt: now },
     { id: "resource_4", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript", normalizedUrl: "https://developer.mozilla.org/en-US/docs/Web/JavaScript", sourceHost: "developer.mozilla.org", sourceSite: "developer.mozilla.org", title: "JavaScript 指南", description: "日常查閱的語言文件。", folderId: "inbox", tagIds: ["tag_tools"], status: "已完成", dueDate: new Date(Date.now() - 86400000).toISOString().slice(0, 10), completedAt: now, aiSummary: null, aiSuggestedTags: [], aiGeneratedAt: null, createdAt: new Date(Date.now() - 259200000).toISOString(), updatedAt: now }
   ];
-  return { user: null, folders, tags, resources, preferences: { captureDetailsPromptEnabled: true, aiEnabled: false, aiDataConsentAcceptedAt: null, createdAt: now, updatedAt: now }, lastViewed: "home" };
+  return { user: null, folders, tags, resources, preferences: { captureDetailsPromptEnabled: true, aiEnabled: false, aiDataConsentAcceptedAt: null, aiDataConsentVersion: 0, createdAt: now, updatedAt: now }, lastViewed: "home" };
 }
 
-function read() {
+function emptyAccount(user = null) {
+  const value = seed();
+  value.user = user;
+  value.folders = value.folders.filter(folder => folder.isSystem);
+  value.tags = [];
+  value.resources = [];
+  return value;
+}
+
+function read(key = STORAGE_KEY, fallback = seed) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return seed();
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback();
     const value = JSON.parse(raw);
     if (!value?.folders?.some(f => f.id === "inbox")) value.folders = [...(value.folders || []), seed().folders[0]];
+    if (value.user?.uid === "demo-user") value.user.isDemo = true;
     return value;
   } catch {
-    return seed();
+    return fallback();
   }
 }
+
+export function readLocalDataForCloudMigration(uid = "") {
+  try {
+    const accountKey = uid ? `linkkeeper.account.${encodeURIComponent(uid)}.v1` : "";
+    const accountRaw = accountKey ? localStorage.getItem(accountKey) : null;
+    const migrationTarget = localStorage.getItem(LEGACY_MIGRATION_KEY) || "";
+    const raw = accountRaw || (migrationTarget && uid && migrationTarget !== uid ? null : localStorage.getItem(STORAGE_KEY));
+    if (!raw) return null;
+    const value = JSON.parse(raw);
+    if (!Array.isArray(value?.folders) || !Array.isArray(value?.resources) || !Array.isArray(value?.tags)) return null;
+    return copy({
+      folders: value.folders,
+      resources: value.resources,
+      tags: value.tags,
+      preferences: value.preferences || seed().preferences
+    });
+  } catch {
+    return null;
+  }
+}
+
+let activeStorageKey = STORAGE_KEY;
 let db = read();
 let lastPersisted = copy(db);
 function requireOnline() {
   if (!navigator.onLine) throw new Error("目前無法連線，內容尚未儲存。請保留輸入後重試。");
 }
 const persist = () => {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); lastPersisted = copy(db); }
+  try { localStorage.setItem(activeStorageKey, JSON.stringify(db)); lastPersisted = copy(db); }
   catch { db = copy(lastPersisted); throw new Error("本機儲存空間無法寫入，請保留內容後重試。"); }
 };
 const pause = () => new Promise(resolve => setTimeout(resolve, 100));
 function copy(value) { return structuredClone(value); }
 
 export const mockDataService = {
-  async signIn() {
+  async signIn(account = null) {
     await pause();
-    db.user = { uid: "demo-user", displayName: "示範使用者", email: "demo@example.com", photoURL: "" };
-    if (!db.folders?.length) db = { ...db, ...seed(), user: db.user };
+    let markLegacyMigration = false;
+    if (account?.uid) {
+      activeStorageKey = `linkkeeper.account.${encodeURIComponent(account.uid)}.v1`;
+      let hasAccountData = false;
+      let migrationTarget = "", hasLegacyData = false;
+      try {
+        hasAccountData = localStorage.getItem(activeStorageKey) !== null;
+        migrationTarget = localStorage.getItem(LEGACY_MIGRATION_KEY) || "";
+        hasLegacyData = localStorage.getItem(STORAGE_KEY) !== null;
+      } catch {}
+      markLegacyMigration = !migrationTarget;
+      db = read(activeStorageKey, () => emptyAccount(account));
+      if (!hasAccountData) db = !migrationTarget && hasLegacyData ? read(STORAGE_KEY, () => emptyAccount(account)) : emptyAccount(account);
+      db.user = { uid: account.uid, displayName: account.displayName || account.email || "Google 使用者", email: account.email || "", photoURL: account.photoURL || "", isDemo: false };
+    } else {
+      activeStorageKey = STORAGE_KEY;
+      db = read();
+      db.user = { uid: "demo-user", displayName: "示範使用者", email: "demo@example.com", photoURL: "", isDemo: true };
+      if (!db.folders?.length) db = { ...db, ...seed(), user: db.user };
+    }
     if (!db.preferences) db.preferences = seed().preferences;
-    persist(); return copy(db.user);
+    lastPersisted = copy(db);
+    persist();
+    if(markLegacyMigration){try{localStorage.setItem(LEGACY_MIGRATION_KEY,account.uid);}catch{}}
+    return copy(db.user);
   },
   async signOut() { await pause(); db.user = null; persist(); },
   async getSnapshot() { await pause(); if (!navigator.onLine) throw new Error("目前無法連線；請確認網路後重試。"); return copy(db); },
@@ -85,12 +139,12 @@ export const mockDataService = {
     const cleanName = String(input.name || "").trim();
     if (!cleanName) throw new Error("請輸入資料夾名稱。");
     if (input.parentId && !db.folders.some(f => f.id === input.parentId)) throw new Error("找不到上層資料夾。");
-    if (!STATUS.includes(input.status) || !validDueDate(input.dueDate)) throw new Error("資料夾進度或期限格式不正確。");
+    if (!STATUS.includes(input.status) || !validDueDate(input.dueDate) || (input.tagIds !== undefined && (!Array.isArray(input.tagIds) || input.tagIds.some(tagId => !db.tags.some(tag => tag.id === tagId))))) throw new Error("資料夾進度、期限或標籤格式不正確。");
     if (db.folders.some(f => f.id !== id && f.parentId === input.parentId && f.name.trim().toLocaleLowerCase() === cleanName.toLocaleLowerCase())) throw new Error("同一層的資料夾已經有這個名稱。");
     if (id && input.parentId === id) throw new Error("資料夾不能設為自己的上層。");
     if (id) { const descendants = new Set([id]); let changed = true; while (changed) { changed = false; for (const f of db.folders) if (descendants.has(f.parentId) && !descendants.has(f.id)) { descendants.add(f.id); changed = true; } } if (descendants.has(input.parentId)) throw new Error("不能將資料夾移至自己的子資料夾。"); }
     const now = stamp(); const prior = db.folders.find(x => x.id === id);
-    const item = { ...input, name: prior?.isSystem ? prior.name : cleanName, id: id || uid("folder"), isSystem: prior?.isSystem || false, sortOrder: prior?.sortOrder ?? (Math.max(0, ...db.folders.filter(f => f.parentId === input.parentId).map(f => f.sortOrder)) + 1), createdAt: prior?.createdAt || now, updatedAt: now, completedAt: input.status === "已完成" ? (prior?.completedAt || now) : null };
+    const item = { ...input, name: prior?.isSystem ? prior.name : cleanName, tagIds: Array.isArray(input.tagIds) ? [...new Set(input.tagIds)] : prior?.tagIds || [], id: id || uid("folder"), isSystem: prior?.isSystem || false, sortOrder: prior?.sortOrder ?? (Math.max(0, ...db.folders.filter(f => f.parentId === input.parentId).map(f => f.sortOrder)) + 1), createdAt: prior?.createdAt || now, updatedAt: now, completedAt: input.status === "已完成" ? (prior?.completedAt || now) : null };
     if (prior) db.folders = db.folders.map(x => x.id === id ? item : x); else db.folders.push(item);
     persist(); return copy(item);
   },
@@ -133,9 +187,9 @@ export const mockDataService = {
     else db.tags.push(item);
     persist(); return copy(item);
   },
-  async deleteTag(id) { await pause(); requireOnline(); db.tags = db.tags.filter(t => t.id !== id); db.resources = db.resources.map(r => ({ ...r, tagIds: r.tagIds.filter(x => x !== id) })); persist(); },
+  async deleteTag(id) { await pause(); requireOnline(); db.tags = db.tags.filter(t => t.id !== id); db.resources = db.resources.map(r => ({ ...r, tagIds: r.tagIds.filter(x => x !== id) })); db.folders = db.folders.map(f => ({ ...f, tagIds: (f.tagIds || []).filter(x => x !== id) })); persist(); },
   async savePreferences(prefs) { await pause(); requireOnline(); db.preferences = { ...db.preferences, ...prefs, updatedAt: stamp() }; persist(); return copy(db.preferences); },
-  async deleteAccountData() { await pause(); requireOnline(); db = seed(); persist(); },
+  async deleteAccountData() { await pause(); requireOnline(); db = emptyAccount(null); persist(); },
   async clearDemoData() { requireOnline(); db = seed(); persist(); },
   async replaceResource(id, updates) { const found = db.resources.find(r => r.id === id); if (!found) throw new Error("找不到這筆收藏。"); return this.saveResource({ ...found, ...updates }, id); }
 };

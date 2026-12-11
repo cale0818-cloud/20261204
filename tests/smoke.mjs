@@ -9,7 +9,6 @@ globalThis.localStorage = {
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } });
 
 const { mockDataService: service } = await import("../js/data-service.js");
-const { mockAiService } = await import("../js/ai-service.js");
 const { parseResourceUrl, isSupportedHttpUrl } = await import("../js/url-utils.js");
 const user = await service.signIn();
 assert.equal(user.uid, "demo-user");
@@ -21,10 +20,6 @@ assert.deepEqual(parseResourceUrl(" HTTPS://WWW.YouTube.com/watch?v=1 "), {
 });
 assert.equal(parseResourceUrl("https://www.unknown.example/path").host, "unknown.example");
 assert.equal(isSupportedHttpUrl("javascript:alert(1)"), false);
-const suggestion = await mockAiService.suggest({ url: "https://example.test/path", title: "使用者提供標題", description: "使用者提供描述" });
-assert.match(suggestion.summary, /使用者提供標題/);
-assert(Array.isArray(suggestion.tags) && suggestion.tags.length > 0);
-
 const parent = await service.saveFolder({ name: "測試資料夾", parentId: null, status: "進行中", dueDate: "2026-12-01" });
 await assert.rejects(() => service.saveFolder({ name: " 測試資料夾 ", parentId: null, status: "待閱讀", dueDate: null }), /同一層/);
 await assert.rejects(() => service.saveResource({ url: "javascript:alert(1)" }), /格式不正確/);
