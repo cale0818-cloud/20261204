@@ -8,7 +8,7 @@ import { firebaseDataService } from "./firebase-data-service.js";
 const app = document.querySelector("#app");
 const toastRegion = document.querySelector("#toast-region");
 const RESOURCE_STATUS_TABS = ["待閱讀", "進行中", "已完成", "暫不處理"];
-const AI_CONSENT_VERSION = 2;
+const AI_CONSENT_VERSION = 3;
 const data = isFirebaseConfigured() ? firebaseDataService : mockDataService;
 const RECENT_FOLDERS_KEY = "linkkeeper.recent-folders.v1";
 const cloudImportSkipKey = uid => `linkkeeper.cloud-import-skipped.${encodeURIComponent(uid)}`;
@@ -106,11 +106,11 @@ function workspaceNav() {
   const nav = [
     { id: "home", label: "首頁", ico: "home", key: "F1" },
     { id: "resources", label: "所有收藏", ico: "book", key: "F2" },
-    { id: "overdue", label: "逾期清單", ico: "clock", key: "F3" },
-    { id: "folders", label: "資料夾", ico: "folder", key: "F4" },
+    { id: "folders", label: "資料夾", ico: "folder", key: "F3" },
+    { id: "overdue", label: "逾期清單", ico: "clock", key: "F4" },
     { id: "tags", label: "標籤", ico: "tag", key: "F5" },
-    { id: "settings", label: "設定", ico: "settings", key: "F6" },
-    { id: "assistant", label: "AI 助理", ico: "spark", key: "F7" }
+    { id: "assistant", label: "AI 助理", ico: "spark", key: "F6" },
+    { id: "settings", label: "設定", ico: "settings", key: "F7" }
   ];
   return nav.map(item => {
     const active = state.route === item.id || (state.route.startsWith("folder/") && item.id === "folders");
@@ -337,47 +337,38 @@ function folderPage(id) {
 function tagsPage() { return `${pageHeader("好找的分類", "標籤管理", "用標籤補充分類，刪除標籤會從套用的網址和資料夾移除。", `<button class="button button-primary" data-action="new-tag">${icon("plus", 18)}新增標籤</button>`)}${state.snapshot.tags.length ? `<div class="tag-manager">${state.snapshot.tags.map(t => {const usage=state.snapshot.resources.filter(r=>r.tagIds.includes(t.id)).length+state.snapshot.folders.filter(folder=>(folder.tagIds||[]).includes(t.id)).length;return `<div class="tag-manager-row"><strong>#${esc(t.name)}</strong><span class="tag-usage">${usage} 個項目</span><button class="tiny-icon" data-action="edit-tag" data-id="${t.id}" aria-label="重新命名">${icon("edit", 16)}</button><button class="tiny-icon danger-text" data-action="delete-tag" data-id="${t.id}" aria-label="刪除">${icon("trash", 16)}</button></div>`}).join("")}</div>` : emptyState("還沒有標籤", "新增標籤，讓收藏多一種整理方式。", "新增標籤", "new-tag")}`; }
 function aiConsentIsCurrent() { return Number(state.snapshot?.preferences.aiDataConsentVersion || 0) >= AI_CONSENT_VERSION; }
 function isGeminiEnabled() { return !!state.snapshot?.preferences.aiEnabled && aiConsentIsCurrent(); }
-function assistantSearchTerms(query) {
-  const parts = String(query || "").toLocaleLowerCase().match(/[a-z0-9._-]{2,}|[\u3400-\u9fff]{2,}/gi) || [];
-  return [...new Set(parts.flatMap(part => /^[\u3400-\u9fff]+$/i.test(part) && part.length > 2
-    ? Array.from({ length: part.length - 1 }, (_, index) => part.slice(index, index + 2))
-    : [part]))];
-}
-function matchingAssistantResources(query) {
-  const terms = assistantSearchTerms(query);
-  if (!terms.length) return [];
-  return state.snapshot.resources.map(item => {
-    const tags = item.tagIds.map(tagById).filter(Boolean).map(tag => tag.name);
-    const fields = [item.url, resourceNotes(item), item.sourceHost, pathForFolder(item.folderId), tags.join(" "), item.status];
-    const haystack = fields.join(" ").toLocaleLowerCase();
-    return { item, tags, score: terms.reduce((score, term) => score + (haystack.includes(term) ? 1 : 0), 0) };
-  }).filter(result => result.score > 0)
-    .sort((a, b) => b.score - a.score || b.item.createdAt.localeCompare(a.item.createdAt))
-    .slice(0, 5);
+function assistantLibraryForGemini() {
+  return state.snapshot.resources.map(item => ({
+    title: String(item.title || ""),
+    url: String(item.url || ""),
+    notes: String(item.description || ""),
+    folder: pathForFolder(item.folderId) || "收件匣",
+    tags: (item.tagIds || []).map(tagById).filter(Boolean).map(tag => tag.name),
+    status: String(item.status || ""),
+    savedAt: item.createdAt ? fmtDate(item.createdAt.slice(0, 10)) : "",
+    dueDate: item.dueDate ? fmtDate(item.dueDate) : "未設定"
+  }));
 }
 function assistantContextPreview() {
   const input = document.querySelector("#ai-chat-input"), checkbox = document.querySelector("#assistant-include-library"), panel = document.querySelector("#assistant-context-preview");
   if (!input || !checkbox || !panel) return;
-  const matches = checkbox.checked ? matchingAssistantResources(input.value) : [];
   panel.innerHTML = checkbox.checked
-    ? matches.length
-      ? `<p>本次會一併送出 ${matches.length} 筆相關收藏：</p><ul>${matches.map(({ item }) => `<li>${esc(resourceNotes(item) || item.sourceHost || item.url)}</li>`).join("")}</ul>`
-      : `<p>目前沒有找到相符收藏；這次不會附上收藏資料。</p>`
+    ? `<p>本次會將全部 ${state.snapshot.resources.length} 筆收藏（網址或文字、描述與筆記、資料夾、標籤、進度和日期）傳送至 Google Gemini 進行語意搜尋；問題與最近 8 則對話也會一併送出。</p>`
     : "";
 }
 function assistantPage() {
   const enabled = isGeminiEnabled();
-  const messages = state.aiMessages.map(message => `<article class="assistant-message assistant-message-${message.role}"><span>${message.role === "assistant" ? "Gemini" : "你"}</span><p>${esc(message.text).replace(/\n/g, "<br>")}</p>${message.sharedCount ? `<small>本次帶入 ${message.sharedCount} 筆收藏脈絡</small>` : ""}</article>`).join("");
-  return `${pageHeader("Gemini", "AI 小助理", "可以直接提問；需要查自己的收藏時，再勾選讓 Gemini 參考。", `<button class="button button-quiet" data-action="clear-ai-chat" ${state.aiMessages.length ? "" : "disabled"}>清除此對話</button>`)}${!enabled
+  const messages = state.aiMessages.map(message => `<article class="assistant-message assistant-message-${message.role}"><span>${message.role === "assistant" ? "Gemini" : "你"}</span><p>${esc(message.text).replace(/\n/g, "<br>")}</p>${message.sharedCount ? `<small>本次將 ${message.sharedCount} 筆收藏送交 Gemini 搜尋</small>` : ""}</article>`).join("");
+  return `${pageHeader("Gemini", "AI 小助理", "可以直接提問；想按語意搜尋全部收藏時，勾選下方選項。", `<button class="button button-quiet" data-action="clear-ai-chat" ${state.aiMessages.length ? "" : "disabled"}>清除此對話</button>`)}${!enabled
     ? `<section class="assistant-disabled"><div class="modal-icon modal-icon-ai">${icon("spark", 22)}</div><h2>Gemini 目前關閉</h2><p>前往設定閱讀資料使用說明並啟用後，就能使用 AI 小助理和收藏建議。</p><button class="button button-primary" data-route="settings">前往 AI 設定 ${icon("arrow", 16)}</button></section>`
-    : `<section class="assistant-panel"><div id="ai-chat-messages" class="assistant-messages" role="log" aria-live="polite">${messages || `<div class="assistant-welcome"><span class="assistant-spark">${icon("spark", 21)}</span><strong>你好，我是拾鏈 Gemini 小助理。</strong><p>你可以問我一般問題，或勾選下方選項，讓我參考符合問題的收藏。</p><div class="assistant-starters"><button type="button" data-action="assistant-prompt" data-prompt="幫我整理最近收藏的閱讀重點">整理閱讀重點</button><button type="button" data-action="assistant-prompt" data-prompt="我有哪些和設計靈感相關的收藏？">找設計靈感</button></div></div>`}${state.assistantBusy ? `<article class="assistant-message assistant-message-assistant"><span>Gemini</span><p>正在整理回覆…</p></article>` : ""}</div><form id="ai-chat-form"><label class="field-label assistant-question-label" for="ai-chat-input">傳送訊息<textarea id="ai-chat-input" name="message" rows="3" maxlength="2000" placeholder="輸入想問 Gemini 的內容…" required></textarea></label><label class="assistant-library-toggle"><input id="assistant-include-library" name="includeLibrary" type="checkbox"><span><strong>回答時參考我的收藏</strong><small>只在本機比對，最多附上 5 筆相關收藏；聊天的最近 8 則訊息也會隨後續問題送出。</small></span></label><div id="assistant-context-preview" class="assistant-context-preview" aria-live="polite"></div><div class="assistant-submit-row"><span>每次送出都會連線至 Gemini。</span><button class="button button-primary" type="submit" ${state.assistantBusy ? "disabled" : ""}>${state.assistantBusy ? "回覆中…" : "送出"} ${icon("arrow", 16)}</button></div></form></section>`}`;
+    : `<section class="assistant-panel"><div id="ai-chat-messages" class="assistant-messages" role="log" aria-live="polite">${messages || `<div class="assistant-welcome"><span class="assistant-spark">${icon("spark", 21)}</span><strong>你好，我是拾鏈 Gemini 小助理。</strong><p>你可以問我一般問題，或勾選下方選項，讓我搜尋你的全部收藏。</p><div class="assistant-starters"><button type="button" data-action="assistant-prompt" data-prompt="幫我整理最近收藏的閱讀重點">整理閱讀重點</button><button type="button" data-action="assistant-prompt" data-prompt="我有哪些和設計靈感相關的收藏？">找設計靈感</button></div></div>`}${state.assistantBusy ? `<article class="assistant-message assistant-message-assistant"><span>Gemini</span><p>正在整理回覆…</p></article>` : ""}</div><form id="ai-chat-form"><label class="field-label assistant-question-label" for="ai-chat-input">傳送訊息<textarea id="ai-chat-input" name="message" rows="3" maxlength="2000" placeholder="輸入想問 Gemini 的內容…" required></textarea></label><label class="assistant-library-toggle"><input id="assistant-include-library" name="includeLibrary" type="checkbox"><span><strong>讓 Gemini 搜尋我的收藏</strong><small>勾選後，本次會把全部收藏傳送到 Google Gemini 做語意搜尋；不勾選只會傳送問題和最近 8 則對話。</small></span></label><div id="assistant-context-preview" class="assistant-context-preview" aria-live="polite"></div><div class="assistant-submit-row"><span>每次送出都會連線至 Gemini。</span><button class="button button-primary" type="submit" ${state.assistantBusy ? "disabled" : ""}>${state.assistantBusy ? "回覆中…" : "送出"} ${icon("arrow", 16)}</button></div></form></section>`}`;
 }
 function settingsPage() {
   const p = state.snapshot.preferences;
   const localImport = readLocalDataForCloudMigration(user().uid);
   const canReviewLocalImport = data === firebaseDataService && !!localImport && (localImport.resources.length > 0 || localImport.tags.length > 0 || localImport.folders.some(folder => !folder.isSystem));
   const consentStatus = p.aiEnabled && !aiConsentIsCurrent() ? "需重新同意" : p.aiEnabled ? "已啟用" : "預設關閉";
-  return `${pageHeader("個人化你的體驗", "設定", "管理收藏流程、Gemini 助理與帳號資料。", "")}<div class="settings-layout"><div class="settings-main"><section class="settings-card"><div class="settings-card-heading"><span class="settings-icon">${icon("plus", 19)}</span><div><h2>新增收藏</h2><p>選擇儲存後的整理方式</p></div></div><label class="setting-row"><span><strong>新增後自動開啟分類表單</strong><small>儲存網址後，可立即補上資料夾、標籤、進度和期限。</small></span><input class="switch" type="checkbox" data-setting="captureDetailsPromptEnabled" ${p.captureDetailsPromptEnabled ? "checked" : ""}></label></section><section class="settings-card"><div class="settings-card-heading"><span class="settings-icon settings-ai-icon">${icon("spark", 19)}</span><div><h2>Gemini AI 助理與建議</h2><p>對話問答、收藏查找、摘要與標籤建議</p></div><span class="settings-status">${consentStatus}</span></div><div class="ai-information"><strong>啟用前請先了解資料使用方式</strong><p>啟用後，新增收藏時會傳送該筆網址或文字、敘述與筆記至 Firebase AI Logic 的 Gemini Developer API，產生摘要與標籤建議。AI 小助理預設只收到你的問題和本次對話最近 8 則訊息；只有勾選「回答時參考我的收藏」時，才會在本機比對並附上最多 5 筆相關收藏的網址、敘述、資料夾、標籤與進度。系統不會抓取網頁本文，聊天紀錄不會存入 Firestore。</p><p>Gemini Developer API 免費方案可在不連結 Cloud Billing 的 Spark 專案使用部分模型，但有使用量限制，且免費方案送出的提示和回覆可能用於改善 Google 產品。請勿傳送密碼、驗證碼、私人訊息或敏感資料；AI 回覆可能不正確。</p><p>Firebase AI Logic 會強制 App Check。用量或免費額度用盡時，AI 功能會暫停，不影響收藏功能。</p></div><label class="setting-row"><span><strong>允許 Gemini AI 功能</strong><small>${isGeminiEnabled() ? "摘要建議和 AI 小助理已開啟；收藏脈絡只會在勾選後送出。" : p.aiEnabled ? "先關閉再開啟，重新閱讀並同意最新的資料使用方式。" : "預設關閉，不會呼叫 Gemini 或傳送內容。"}</small></span><input class="switch" type="checkbox" data-setting="aiEnabled" ${p.aiEnabled ? "checked" : ""}></label>${p.aiDataConsentAcceptedAt ? `<div class="consent-record">${icon("check", 15)}已於 ${fmtStamp(p.aiDataConsentAcceptedAt)} 同意 AI 資料使用說明</div>` : ""}</section><section class="settings-card account-card"><div class="settings-card-heading"><span class="settings-icon">${icon("settings", 19)}</span><div><h2>帳號與資料</h2><p>${data === firebaseDataService ? "收藏保存在 Firebase Firestore" : "收藏目前只保存在這部裝置"}</p></div></div><div class="account-summary"><div class="avatar avatar-large">${esc(user().displayName?.slice(0, 1) || "示")}</div><div><strong>${esc(user().displayName || "示範使用者")}</strong><small>${esc(user().email || "demo@example.com")}</small></div><span class="demo-chip">${user().isDemo ? "模擬帳號" : "Google 帳號"}</span></div><div class="account-actions">${canReviewLocalImport ? `<button class="button button-quiet" data-action="review-cloud-import">匯入本機資料</button>` : ""}<button class="button button-quiet" data-action="logout">登出</button><button class="button button-danger-outline" data-action="delete-account">刪除帳號資料</button></div></section></div><aside class="settings-side"><div class="demo-warning"><span class="warning-icon">!</span><div><strong>${user().isDemo ? "本機示範模式" : "Google 登入已連接"}</strong><p>${user().isDemo ? "目前使用本機模擬帳號。" : "已透過 Firebase Authentication 使用 Google 登入。"}收藏資料${data === firebaseDataService ? "已儲存在 Firebase Firestore" : "仍保存在這部裝置"}。Gemini 連線需先在 Firebase Console 啟用 Firebase AI Logic，並完成 App Check。</p></div></div><div class="settings-help"><strong>雲端資料保護</strong><p>Firestore 規則限定各帳號只讀寫自己的資料。首次匯入本機收藏前會先徵求同意。</p></div></aside></div>`;
+  return `${pageHeader("個人化你的體驗", "設定", "管理收藏流程、Gemini 助理與帳號資料。", "")}<div class="settings-layout"><div class="settings-main"><section class="settings-card"><div class="settings-card-heading"><span class="settings-icon">${icon("plus", 19)}</span><div><h2>新增收藏</h2><p>選擇儲存後的整理方式</p></div></div><label class="setting-row"><span><strong>新增後自動開啟分類表單</strong><small>儲存網址後，可立即補上資料夾、標籤、進度和期限。</small></span><input class="switch" type="checkbox" data-setting="captureDetailsPromptEnabled" ${p.captureDetailsPromptEnabled ? "checked" : ""}></label></section><section class="settings-card"><div class="settings-card-heading"><span class="settings-icon settings-ai-icon">${icon("spark", 19)}</span><div><h2>Gemini AI 助理與建議</h2><p>對話問答、收藏查找、摘要與標籤建議</p></div><span class="settings-status">${consentStatus}</span></div><div class="ai-information"><strong>啟用前請先了解資料使用方式</strong><p>啟用後，新增收藏時會傳送該筆網址或文字、敘述與筆記至 Firebase AI Logic 的 Gemini Developer API，產生摘要與標籤建議。AI 小助理預設只收到你的問題和最近 8 則對話訊息；只有勾選「讓 Gemini 搜尋我的收藏」並送出時，才會將全部收藏的網址或文字、標題、描述與筆記、資料夾、標籤、進度、加入日期與期限傳送到 Google Gemini 進行語意搜尋。未勾選時，這次聊天不會傳送收藏資料。系統不會抓取網頁本文，聊天紀錄不會存入 Firestore；收藏很多時可能遇到單次輸入或免費額度限制。</p><p>Gemini Developer API 免費方案可在不連結 Cloud Billing 的 Spark 專案使用部分模型，但有使用量限制，且免費方案送出的提示和回覆可能用於改善 Google 產品。請勿傳送密碼、驗證碼、私人訊息或敏感資料；AI 回覆可能不正確。</p><p>Firebase AI Logic 會強制 App Check。用量或免費額度用盡時，AI 功能會暫停，不影響收藏功能。</p></div><label class="setting-row"><span><strong>允許 Gemini AI 功能</strong><small>${isGeminiEnabled() ? "摘要建議和 AI 小助理已開啟；完整收藏只會在對話時勾選後送出。" : p.aiEnabled ? "先關閉再開啟，重新閱讀並同意最新的資料使用方式。" : "預設關閉，不會呼叫 Gemini 或傳送內容。"}</small></span><input class="switch" type="checkbox" data-setting="aiEnabled" ${p.aiEnabled ? "checked" : ""}></label>${p.aiDataConsentAcceptedAt ? `<div class="consent-record">${icon("check", 15)}已於 ${fmtStamp(p.aiDataConsentAcceptedAt)} 同意 AI 資料使用說明</div>` : ""}</section><section class="settings-card account-card"><div class="settings-card-heading"><span class="settings-icon">${icon("settings", 19)}</span><div><h2>帳號與資料</h2><p>${data === firebaseDataService ? "收藏保存在 Firebase Firestore" : "收藏目前只保存在這部裝置"}</p></div></div><div class="account-summary"><div class="avatar avatar-large">${esc(user().displayName?.slice(0, 1) || "示")}</div><div><strong>${esc(user().displayName || "示範使用者")}</strong><small>${esc(user().email || "demo@example.com")}</small></div><span class="demo-chip">${user().isDemo ? "模擬帳號" : "Google 帳號"}</span></div><div class="account-actions">${canReviewLocalImport ? `<button class="button button-quiet" data-action="review-cloud-import">匯入本機資料</button>` : ""}<button class="button button-quiet" data-action="logout">登出</button><button class="button button-danger-outline" data-action="delete-account">刪除帳號資料</button></div></section></div><aside class="settings-side"><div class="demo-warning"><span class="warning-icon">!</span><div><strong>${user().isDemo ? "本機示範模式" : "Google 登入已連接"}</strong><p>${user().isDemo ? "目前使用本機模擬帳號。" : "已透過 Firebase Authentication 使用 Google 登入。"}收藏資料${data === firebaseDataService ? "已儲存在 Firebase Firestore" : "仍保存在這部裝置"}。Gemini 連線需先在 Firebase Console 啟用 Firebase AI Logic，並完成 App Check。</p></div></div><div class="settings-help"><strong>雲端資料保護</strong><p>Firestore 規則限定各帳號只讀寫自己的資料。首次匯入本機收藏前會先徵求同意。</p></div></aside></div>`;
 }
 function modalHTML() {
   const m=state.modal; const foot=x=>`<div class="modal-footer">${x}</div>`; let body="";
@@ -389,7 +380,7 @@ function modalHTML() {
   if(m.type==="delete-folder") body=folderDeleteForm(m,foot);
   if(m.type==="delete-tag") body=`<div class="modal-icon modal-icon-danger">${icon("trash",21)}</div><h2>刪除這個標籤？</h2><p class="modal-copy">「${esc(tagById(m.id)?.name)}」會從已套用的網址與資料夾移除，其他資料會保留。</p>${foot(`<button class="button button-quiet" data-action="close-modal">取消</button><button class="button button-danger" data-action="confirm-delete-tag" data-id="${m.id}">刪除標籤</button>`)}`;
   if(m.type==="account-setup") body=`<div class="modal-icon modal-icon-ai">${icon("settings",22)}</div><span class="eyebrow">初次登入</span><h2>設定你的使用偏好</h2><p class="modal-copy">為保護你的資料，新帳號預設關閉「新增後自動開啟分類表單」和 Gemini AI。你可以前往設定查看並自行選擇是否開啟；未開啟前不會呼叫 Gemini 或傳送收藏內容。</p>${foot(`<button class="button button-quiet" data-action="dismiss-account-setup">稍後再說</button><button class="button button-primary" data-action="open-account-settings">前往設定 ${icon("arrow",16)}</button>`)}`;
-  if(m.type==="consent") body=`<div class="modal-icon modal-icon-ai">${icon("spark",22)}</div><span class="eyebrow">啟用前請閱讀</span><h2>Gemini 資料使用說明</h2><div class="consent-scroll"><p>啟用後，新增收藏時會將該筆<strong>網址或文字內容、敘述與筆記</strong>傳送至 Firebase AI Logic 的 Gemini Developer API，產生摘要與標籤建議；系統不會擷取網頁本文。</p><p>AI 小助理每次會傳送你的問題和最近 8 則對話訊息。只有勾選「回答時參考我的收藏」時，才會在本機找出並附上最多 5 筆相關收藏的網址、敘述、資料夾、標籤與進度。聊天紀錄只留在目前頁面記憶體，不存入 Firestore；已傳給 Google 的內容無法由本頁撤回。</p><p>Gemini Developer API 免費方案可在不連結 Cloud Billing 的 Spark 專案使用部分模型，但有使用量限制；免費方案提示和回覆可能用於改善 Google 產品。請勿傳送密碼、驗證碼、私人訊息或敏感資料。AI 回覆可能不正確。</p><p>Firebase AI Logic 會強制 App Check。本機測試需要自行將 Firebase Console 顯示的 debug token 登錄至 App Check；不要分享或提交這個 token。</p></div>${foot(`<button class="button button-quiet" data-action="close-modal">先不要</button><button class="button button-primary" data-action="accept-ai-consent">我已了解並同意</button>`)}`;
+  if(m.type==="consent") body=`<div class="modal-icon modal-icon-ai">${icon("spark",22)}</div><span class="eyebrow">啟用前請閱讀</span><h2>Gemini 資料使用說明</h2><div class="consent-scroll"><p>啟用後，新增收藏時會將該筆<strong>網址或文字內容、敘述與筆記</strong>傳送至 Firebase AI Logic 的 Gemini Developer API，產生摘要與標籤建議；系統不會擷取網頁本文。</p><p>AI 小助理每次會傳送你的問題和最近 8 則對話訊息。只有勾選「讓 Gemini 搜尋我的收藏」並送出時，才會把全部收藏（網址或文字、標題、描述與筆記、資料夾、標籤、進度、加入日期和期限）送到 Firebase AI Logic 的 Gemini Developer API，由 Gemini 依語意搜尋並回答；不是只傳送命中的幾筆。未勾選時，這次聊天不會傳送收藏資料。聊天紀錄只留在目前頁面記憶體，不存入 Firestore；已傳給 Google 的內容無法由本頁撤回。</p><p>Gemini Developer API 免費方案可在不連結 Cloud Billing 的 Spark 專案使用部分模型，但有使用量限制；免費方案提示和回覆可能用於改善 Google 產品。請勿傳送密碼、驗證碼、私人訊息或敏感資料。AI 回覆可能不正確。</p><p>Firebase AI Logic 會強制 App Check。本機測試需要自行將 Firebase Console 顯示的 debug token 登錄至 App Check；不要分享或提交這個 token。</p></div>${foot(`<button class="button button-quiet" data-action="close-modal">先不要</button><button class="button button-primary" data-action="accept-ai-consent">我已了解並同意</button>`)}`;
   if(m.type==="cloud-import") {
     const localData=state.pendingCloudImport||{resources:[],folders:[],tags:[]};
     const folderCount=localData.folders.filter(folder=>!folder.isSystem).length;
@@ -425,7 +416,7 @@ function folderDeleteForm(m, foot) { const f=folderById(m.id), ids=descendantIds
 function detailModal(m) {
   const r=state.snapshot.resources.find(x=>x.id===m.id); if(!r)return `<h2>找不到這筆收藏</h2>`; const tags=r.tagIds.map(tagById).filter(Boolean), ai=isGeminiEnabled();
   const openUrl=r.normalizedUrl||parseResourceUrl(normalizeResourceUrl(r.url))?.url||"", notes=resourceNotes(r);
-  return `<div class="detail-topline"><span class="source-chip">${esc(r.sourceSite||"文字內容")}</span><span class="status-pill ${statusClass(r.status)}"><i></i>${esc(r.status)}</span></div>${openUrl?`<a class="detail-url" href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.url)} ${icon("external",15)}</a>`:`<span class="detail-url detail-url-text">${esc(r.url)}</span>`}<div class="detail-grid"><div><span>資料夾</span><strong>${esc(pathForFolder(r.folderId)||"收件匣")}</strong></div><div class="${isPastDue(r)?"overdue-deadline":""}"><span>期限${isPastDue(r)?"：":""}</span><strong>${r.dueDate?fmtDate(r.dueDate):"未設定"}</strong></div><div><span>加入日期</span><strong>${fmtDate(r.createdAt.slice(0,10))}</strong></div><div><span>來源網域</span><strong>${esc(r.sourceHost||"純文字內容")}</strong></div>${notes?`<div class="detail-summary"><span>簡述與筆記</span><p>${esc(notes)}</p></div>`:""}</div><div class="detail-tags"><span>使用者標籤</span>${tags.length?tags.map(t=>`<span class="tag-chip">#${esc(t.name)}</span>`).join(""):`<small class="muted-text">尚未套用標籤</small>`}</div>${r.aiSummary||r.aiSuggestedTags.length?`<section class="ai-result"><div class="ai-result-heading">${icon("spark",17)}<strong>AI 建議</strong><span>僅供參考</span></div>${r.aiSummary?`<p>${esc(r.aiSummary)}</p><button class="text-button" data-action="adopt-summary" data-id="${r.id}">採用摘要至描述 ${icon("arrow",14)}</button>`:""}${r.aiSuggestedTags.map(t=>`<button class="suggested-tag" data-action="adopt-ai-tag" data-id="${r.id}" data-tag="${esc(t)}">+#${esc(t)}</button>`).join("")}</section>`:""}${ai?"":`<p class="ai-disabled-note">AI 建議目前關閉，可至設定查看資料使用說明。</p>`}<div class="detail-footer"><select class="status-quick-select" data-action="quick-status" data-id="${r.id}">${["待閱讀","進行中","已完成","暫不處理"].map(s=>`<option ${r.status===s?"selected":""}>${s}</option>`).join("")}</select><button class="button button-quiet" data-action="edit-resource" data-id="${r.id}">${icon("edit",16)}編輯</button><button class="button button-danger-outline" data-action="delete-resource" data-id="${r.id}">${icon("trash",16)}刪除</button>${ai?`<button class="button button-quiet" data-action="regenerate-ai" data-id="${r.id}">${icon("spark",16)}${m.generating?"產生中…":"重新產生建議"}</button>`:""}</div>`;
+  return `<div class="detail-topline"><span class="source-chip">${esc(r.sourceSite||"文字內容")}</span><span class="status-pill ${statusClass(r.status)}"><i></i>${esc(r.status)}</span></div>${openUrl?`<a class="detail-url" href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.url)} ${icon("external",15)}</a>`:`<span class="detail-url detail-url-text">${esc(r.url)}</span>`}<div class="detail-grid"><div><span>資料夾</span><strong>${esc(pathForFolder(r.folderId)||"收件匣")}</strong></div><div class="${isPastDue(r)?"overdue-deadline":""}"><span>期限${isPastDue(r)?"：":""}</span><strong>${r.dueDate?fmtDate(r.dueDate):"未設定"}</strong></div><div><span>加入日期</span><strong>${fmtDate(r.createdAt.slice(0,10))}</strong></div><div><span>來源網域</span><strong>${esc(r.sourceHost||"純文字內容")}</strong></div>${notes?`<div class="detail-summary"><span>簡述與筆記</span><p>${esc(notes)}</p></div>`:""}</div><div class="detail-tags"><span>使用者標籤</span>${tags.length?tags.map(t=>`<span class="tag-chip">#${esc(t.name)}</span>`).join(""):`<small class="muted-text">尚未套用標籤</small>`}</div>${r.aiSummary||r.aiSuggestedTags.length?`<section class="ai-result"><div class="ai-result-heading">${icon("spark",17)}<strong>AI 建議</strong><span>僅供參考</span></div>${r.aiSummary?`<p>${esc(r.aiSummary)}</p><button class="text-button" data-action="adopt-summary" data-id="${r.id}">採用摘要至描述 ${icon("arrow",14)}</button>`:""}${r.aiSuggestedTags.map(t=>`<button class="suggested-tag" data-action="adopt-ai-tag" data-id="${r.id}" data-tag="${esc(t)}">+#${esc(t)}</button>`).join("")}</section>`:""}${ai?"":`<p class="ai-disabled-note">AI 建議目前關閉，可至設定查看資料使用說明。</p>`}<div class="detail-footer"><select class="status-quick-select" data-action="quick-status" data-id="${r.id}">${["待閱讀","進行中","已完成","暫不處理"].map(s=>`<option ${r.status===s?"selected":""}>${s}</option>`).join("")}</select><button class="button button-quiet" data-action="edit-resource" data-id="${r.id}">${icon("edit",16)}編輯</button><button class="button button-danger-outline" data-action="delete-resource" data-id="${r.id}">${icon("trash",16)}刪除</button></div>`;
 }
 
 async function handleClick(event) {
@@ -535,11 +526,10 @@ async function handleClick(event) {
   if(a==="clear-ai-chat"){state.aiMessages=[];render();return;}
   if(a==="assistant-prompt"){const input=document.querySelector("#ai-chat-input");if(input){input.value=actionEl.dataset.prompt||"";input.focus();assistantContextPreview();}return;}
   if(a==="delete-account"){state.modal={type:"delete-account"};render();return;}
-  if(a==="regenerate-ai"){await runAi(id,true);return;}
   if(a==="adopt-summary"){const r=state.snapshot.resources.find(x=>x.id===id);if(r?.aiSummary){await data.replaceResource(id,{description:r.aiSummary});await refresh();state.modal={type:"details",id};render();toast("摘要已採用至描述");}return;}
   if(a==="adopt-ai-tag"){const label=actionEl.dataset.tag;let tag=state.snapshot.tags.find(t=>t.name.trim().toLowerCase()===label.trim().toLowerCase());if(!tag)tag=await data.saveTag(label);const r=state.snapshot.resources.find(x=>x.id===id);await data.replaceResource(id,{tagIds:[...new Set([...(r?.tagIds||[]),tag.id])]});await refresh();state.modal={type:"details",id};render();toast(`已套用「${label}」標籤`);return;}
 }
-async function runAi(id, reopen=false) {
+async function runAi(id) {
   if(!isGeminiEnabled()){toast("請先至設定啟用 Gemini AI 功能", "error");return;}
   const r=state.snapshot.resources.find(x=>x.id===id);if(!r)return; state.busy=true;state.modal={type:"details",id,generating:true};render();
   try{const suggestion=await geminiAiService.suggest({url:r.normalizedUrl||r.url,description:resourceNotes(r)});await data.replaceResource(id,{aiSummary:suggestion.summary,aiSuggestedTags:suggestion.tags,aiGeneratedAt:suggestion.generatedAt});await refresh();state.modal={type:"details",id};render();toast("已產生 Gemini 建議");}
@@ -560,8 +550,7 @@ async function handleSubmit(event) {
     const message=String(form.elements.message?.value||"").trim();
     if(!message)return;
     const includeLibrary=!!form.elements.includeLibrary?.checked;
-    const matches=includeLibrary?matchingAssistantResources(message):[];
-    const resources=matches.map(({item,tags})=>({url:item.url,notes:resourceNotes(item),folder:pathForFolder(item.folderId)||"收件匣",tags,status:item.status}));
+    const resources=includeLibrary?assistantLibraryForGemini():[];
     const history=state.aiMessages.slice(-8).map(item=>({role:item.role,text:item.text}));
     state.aiMessages.push({role:"user",text:message,sharedCount:resources.length});
     state.aiMessages=state.aiMessages.slice(-24);
@@ -602,7 +591,7 @@ async function handleSubmit(event) {
     if(mode==="quick") payload.folderId=form.dataset.targetFolder||"inbox";
     if(duplicateFolderInvalid(payload.folderId)){toast("請選擇有效的資料夾。","error");return;}
     state.busy=true;try{const saved=await data.saveResource(payload,id);state.busy=false;await refresh();
-      if(!id&&isGeminiEnabled()) await runAi(saved.id,false);
+      if(!id&&isGeminiEnabled()) await runAi(saved.id);
       if(mode==="quick"&&(saveAction==="classify"||(!saveAction&&state.snapshot.preferences.captureDetailsPromptEnabled))){state.modal={type:"resource",id:saved.id,mode:"classify"};render();}
       else if(mode==="quick"||mode==="classify-new"){state.modal={type:"saved",id:saved.id};render();toast("收藏已儲存");}
       else {state.modal={type:"details",id:saved.id};render();toast("收藏已更新");}
