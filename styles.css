@@ -216,6 +216,8 @@ html,body,#app,.app-shell,.main-area{background-color:#f5f8f5!important;color:#2
 #resource-folders:not(:empty)+.resource-status-tabs{margin-top:0}
 .resource-status-tab{--status-color:#39785d;display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-width:0;min-height:44px;padding:8px 10px;border:0;border-bottom:3px solid transparent;border-radius:7px 7px 0 0;background:transparent;color:#607168;font-size:13px;font-weight:600;white-space:nowrap;transition:background .16s,color .16s,border-color .16s}
 .resource-status-tab i{display:block;flex:none;width:7px;height:17px;border-radius:4px;background:var(--status-color)}
+.resource-status-count{display:inline-grid;place-items:center;flex:none;min-width:22px;height:22px;padding:0 6px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--status-color);font-size:11px;font-variant-numeric:tabular-nums;line-height:1}
+.resource-status-tab.is-active .resource-status-count{border-color:var(--status-color);font-weight:700}
 .resource-status-tab.status-unread{--status-color:#c6a04d}
 .resource-status-tab.status-progress{--status-color:#6c91bd}
 .resource-status-tab.status-done{--status-color:#68a77e}

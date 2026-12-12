@@ -7,13 +7,14 @@ import { firebaseDataService } from "./firebase-data-service.js";
 
 const app = document.querySelector("#app");
 const toastRegion = document.querySelector("#toast-region");
-const RESOURCE_STATUS_TABS = ["待閱讀", "進行中", "已完成", "暫不處理"];
+const RESOURCE_STATUS_TABS = ["暫不處理", "待閱讀", "進行中", "已完成"];
+const DEFAULT_RESOURCE_STATUS = "待閱讀";
 const AI_CONSENT_VERSION = 3;
 const data = isFirebaseConfigured() ? firebaseDataService : mockDataService;
 const RECENT_FOLDERS_KEY = "linkkeeper.recent-folders.v1";
 const cloudImportSkipKey = uid => `linkkeeper.cloud-import-skipped.${encodeURIComponent(uid)}`;
 function readRecentFolderIds() { try { const value=JSON.parse(localStorage.getItem(RECENT_FOLDERS_KEY)||"[]");return Array.isArray(value)?value.filter(id=>typeof id==="string"):[]; } catch { return []; } }
-const state = { snapshot: null, route: "home", routeHistory: [], query: "", filters: { folder: "", tags: [], source: "", status: RESOURCE_STATUS_TABS[0], createdFrom: "", createdTo: "", dueFrom: "", dueTo: "", overdue: false }, modal: null, busy: false, assistantBusy: false, aiMessages: [], online: navigator.onLine, searchOpen: false, recentFolderIds: readRecentFolderIds(), folderResultsExpanded: false, pendingCloudImport: null, pendingAccountSetupNotice: false };
+const state = { snapshot: null, route: "home", routeHistory: [], query: "", filters: { folder: "", tags: [], source: "", status: DEFAULT_RESOURCE_STATUS, createdFrom: "", createdTo: "", dueFrom: "", dueTo: "", overdue: false }, modal: null, busy: false, assistantBusy: false, aiMessages: [], online: navigator.onLine, searchOpen: false, recentFolderIds: readRecentFolderIds(), folderResultsExpanded: false, pendingCloudImport: null, pendingAccountSetupNotice: false };
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const icon = (name, size = 20) => {
   const paths = { home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', folder: '<path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', tag: '<path d="M20 13 13 20 3 10V4h6z"/><circle cx="7.5" cy="7.5" r=".5"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8z"/>', close: '<path d="m18 6-12 12M6 6l12 12"/>', arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>', back: '<path d="M19 12H5M11 18l-6-6 6-6"/>', external: '<path d="M14 3h7v7M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>', trash: '<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>', edit: '<path d="m16 4 4 4L9 19H5v-4z"/><path d="m14 6 4 4"/>', check: '<path d="m5 12 4 4L19 6"/>', chevron: '<path d="m9 18 6-6-6-6"/>', spark: '<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2zM19 14l1 2.5 2.5 1-2.5 1L19 21l-1-2.5-2.5-1 2.5-1z"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20"/>', calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>' };
@@ -82,7 +83,7 @@ function toast(message, type = "success") {
   const el = document.createElement("div"); el.className = `toast toast-${type}`; el.innerHTML = `${icon(type === "success" ? "check" : "close", 18)}<span>${esc(message)}</span>`; toastRegion.append(el); setTimeout(() => el.remove(), 3600);
 }
 function recordFolderVisit(id) { if(!id||!state.snapshot?.folders.some(folder=>folder.id===id&&!folder.isSystem))return;state.recentFolderIds=[id,...state.recentFolderIds.filter(folderId=>folderId!==id&&state.snapshot.folders.some(folder=>folder.id===folderId&&!folder.isSystem))];try{localStorage.setItem(RECENT_FOLDERS_KEY,JSON.stringify(state.recentFolderIds));}catch{} }
-function setRoute(route, recordHistory = true) { if (recordHistory && route !== state.route) { state.routeHistory.push(state.route); if (state.routeHistory.length > 30) state.routeHistory.shift(); } state.route = route; if(route.startsWith("folder/"))recordFolderVisit(route.split("/")[1]); state.modal = null; state.query = ""; state.filters = { folder: "", tags: [], source: "", status: RESOURCE_STATUS_TABS[0], createdFrom: "", createdTo: "", dueFrom: "", dueTo: "", overdue: false }; location.hash = `/${route}`; render(); if(route==="home")setTimeout(()=>document.querySelector("#home-capture")?.focus(),0); }
+function setRoute(route, recordHistory = true) { if (recordHistory && route !== state.route) { state.routeHistory.push(state.route); if (state.routeHistory.length > 30) state.routeHistory.shift(); } state.route = route; if(route.startsWith("folder/"))recordFolderVisit(route.split("/")[1]); state.modal = null; state.query = ""; state.filters = { folder: "", tags: [], source: "", status: DEFAULT_RESOURCE_STATUS, createdFrom: "", createdTo: "", dueFrom: "", dueTo: "", overdue: false }; location.hash = `/${route}`; render(); if(route==="home")setTimeout(()=>document.querySelector("#home-capture")?.focus(),0); }
 const user = () => state.snapshot?.user;
 function authUserData(account) { return { uid:account.uid, displayName:account.displayName||account.email||"Google 使用者", email:account.email||"", photoURL:account.photoURL||"" }; }
 function authErrorMessage(error) {
@@ -158,6 +159,27 @@ function resourceRow(item) {
 function hasResourceFilters() {
   return !!state.query.trim() || Object.entries(state.filters).some(([key, value]) => key !== "status" && (Array.isArray(value) ? value.length > 0 : !!value));
 }
+function resourcesForStatus(status) {
+  const q = state.query.trim().toLocaleLowerCase();
+  const f = state.filters;
+  return state.snapshot.resources.filter(r => {
+    const folder = folderById(r.folderId);
+    const tags = r.tagIds.map(tagById).filter(Boolean);
+    const inFolder = !f.folder || descendantIds(f.folder).has(r.folderId);
+    const text = [r.url, resourceNotes(r), folder?.name, pathForFolder(r.folderId), r.sourceSite, ...tags.map(tag => tag.name)].join(" ").toLocaleLowerCase();
+    return (!q || text.includes(q))
+      && inFolder
+      && (!f.tags.length || f.tags.some(id => r.tagIds.includes(id)))
+      && (!f.source || r.sourceSite === f.source)
+      && r.status === status
+      && (!f.createdFrom || r.createdAt.slice(0, 10) >= f.createdFrom)
+      && (!f.createdTo || r.createdAt.slice(0, 10) <= f.createdTo)
+      && (!f.dueFrom || (r.dueDate && r.dueDate >= f.dueFrom))
+      && (!f.dueTo || (r.dueDate && r.dueDate <= f.dueTo))
+      && (!f.overdue || isOverdue(r));
+  });
+}
+function resourceStatusCount(status) { return resourcesForStatus(status).length; }
 function resourceFilterOptions(key) {
   if (key === "folder") return [{ value: "", label: "所有資料夾" }, ...state.snapshot.folders.map(folder => ({ value: folder.id, label: pathForFolder(folder.id) }))];
   if (key === "source") return [{ value: "", label: "所有來源" }, ...[...new Set(state.snapshot.resources.map(resource => resource.sourceSite).filter(Boolean))].sort().map(source => ({ value: source, label: source }))];
@@ -182,7 +204,8 @@ function tagEditorHTML(selectedIds = []) {
 function resourceStatusTabs() {
   return `<div class="resource-status-tabs" role="tablist" aria-label="依進度切換收藏">${RESOURCE_STATUS_TABS.map((status, index) => {
     const selected = state.filters.status === status;
-    return `<button type="button" id="resource-status-tab-${index}" class="resource-status-tab ${statusClass(status)} ${selected ? "is-active" : ""}" role="tab" aria-selected="${selected}" aria-controls="resource-results" tabindex="${selected ? 0 : -1}" data-action="resource-status-tab" data-status="${esc(status)}"><i aria-hidden="true"></i>${status}</button>`;
+    const count = resourceStatusCount(status);
+    return `<button type="button" id="resource-status-tab-${index}" class="resource-status-tab ${statusClass(status)} ${selected ? "is-active" : ""}" role="tab" aria-label="${status}，${count} 個網址" aria-selected="${selected}" aria-controls="resource-results" tabindex="${selected ? 0 : -1}" data-action="resource-status-tab" data-status="${esc(status)}"><i aria-hidden="true"></i><span class="resource-status-label">${status}</span><span class="resource-status-count">${count}</span></button>`;
   }).join("")}</div>`;
 }
 function resourcePage() {
@@ -214,6 +237,11 @@ function updateResourceResults() {
   if (!results) return;
   document.querySelector("#resource-folders").innerHTML = resourceFolderResults();
   results.innerHTML = resourceResults();
+  document.querySelectorAll(".resource-status-tab").forEach(tab => {
+    const count = resourceStatusCount(tab.dataset.status);
+    tab.querySelector(".resource-status-count").textContent = count;
+    tab.setAttribute("aria-label", `${tab.dataset.status}，${count} 個網址`);
+  });
   const selectedTags = document.querySelector("#active-filter-tags");
   selectedTags.innerHTML = selectedResourceTagsHTML();
   selectedTags.hidden = !state.filters.tags.length;
@@ -312,16 +340,10 @@ function resourceFolderResults() {
   return folders.length ? `<div class="folder-results"><div class="list-section-label folder-results-heading">資料夾 <span>${folders.length}</span></div><div class="folder-results-list">${shown.map(folderCard).join("")}</div>${folders.length>4?`<button type="button" class="folder-results-more" data-action="toggle-folder-results" aria-expanded="${state.folderResultsExpanded}" aria-label="${state.folderResultsExpanded?"收合資料夾":"顯示其餘資料夾"}">${icon("chevron",16)}<span>${state.folderResultsExpanded?"收合資料夾":`顯示其餘 ${moreCount} 個資料夾`}</span></button>`:""}</div>` : "";
 }
 function resourceResults() {
-  const q = state.query.trim().toLocaleLowerCase(); const f = state.filters;
-  let resources = [...state.snapshot.resources].filter(r => {
-    const folder = folderById(r.folderId); const tags = r.tagIds.map(tagById).filter(Boolean);
-    const inFolder = !f.folder || descendantIds(f.folder).has(r.folderId);
-    const text = [r.url, resourceNotes(r), folder?.name, pathForFolder(r.folderId), r.sourceSite, ...tags.map(t => t.name)].join(" ").toLocaleLowerCase();
-    return (!q || text.includes(q)) && inFolder && (!f.tags.length || f.tags.some(id => r.tagIds.includes(id))) && (!f.source || r.sourceSite === f.source) && r.status === f.status && (!f.createdFrom || r.createdAt.slice(0,10) >= f.createdFrom) && (!f.createdTo || r.createdAt.slice(0,10) <= f.createdTo) && (!f.dueFrom || (r.dueDate && r.dueDate >= f.dueFrom)) && (!f.dueTo || (r.dueDate && r.dueDate <= f.dueTo)) && (!f.overdue || isOverdue(r));
-  });
+  const resources = resourcesForStatus(state.filters.status);
   resources.sort((a,b) => b.createdAt.localeCompare(a.createdAt));
   const filtered = hasResourceFilters();
-  return `<div class="results-toolbar"><span>找到 <strong>${resources.length}</strong> 個網址</span><span>${filtered ? "符合目前搜尋條件" : "依最近加入排序"}</span></div>${resources.length ? `<div class="resource-list">${resources.map(resourceRow).join("")}</div>` : emptyState(filtered ? "沒有符合的結果" : "這個進度還沒有收藏", filtered ? "試試調整關鍵字或篩選條件。" : "收藏變更為這個進度後，就會出現在這裡。", "", "")}`;
+  return `<div class="results-toolbar"><span>${filtered ? "符合目前搜尋條件" : "依最近加入排序"}</span></div>${resources.length ? `<div class="resource-list">${resources.map(resourceRow).join("")}</div>` : emptyState(filtered ? "沒有符合的結果" : "這個進度還沒有收藏", filtered ? "試試調整關鍵字或篩選條件。" : "收藏變更為這個進度後，就會出現在這裡。", "", "")}`;
 }
 function folderCard(folder) { const childCount = childrenOf(folder.id).length,tags=(folder.tagIds||[]).map(tagById).filter(Boolean); return `<button class="folder-card" data-folder="${folder.id}"><span class="folder-tile">${icon("folder", 20)}</span><span class="folder-card-copy"><strong>${esc(folder.name)}</strong><small>${esc(folder.parentId ? pathForFolder(folder.parentId) : "頂層資料夾")} · ${childCount} 個子資料夾 · ${resourceCount(folder.id)} 個網址</small>${tags.length?`<span class="folder-card-tags">${tags.map(tag=>`<span class="tag-chip">#${esc(tag.name)}</span>`).join("")}</span>`:""}</span>${folder.dueDate ? `<span class="meta-date ${isPastDue(folder)?"overdue-date":""}">${isPastDue(folder)?`期限： ${fmtDate(folder.dueDate)}`:fmtDate(folder.dueDate)}</span>` : ""}<span class="status-pill ${statusClass(folder.status)}"><i></i>${esc(folder.status)}</span>${icon("chevron", 17)}</button>`; }
 function overduePage() { const items = overdueItems(); const resourceCount = state.snapshot.resources.filter(isOverdue).length; const folderCount = state.snapshot.folders.filter(f => !f.isSystem && isOverdue(f)).length; const title = `逾期清單 <span style="display:inline-block;vertical-align:middle;margin-left:8px;padding:5px 10px;border-radius:20px;background:#eaf3ed;color:#39785d;font-size:13px;letter-spacing:0;font-weight:600">網址 ${resourceCount} · 資料夾 ${folderCount}</span>`; return `${pageHeader("需要你的注意", title, "只列出期限已過且仍待處理的收藏與資料夾。", `<button class="button button-quiet" data-route="resources">${icon("search", 17)}搜尋收藏</button>`)}${items.length ? `<div class="overdue-full-list">${items.map(item => "parentId" in item ? overdueRow(item) : resourceRow(item)).join("")}</div>` : emptyState("逾期清單是空的", "目前沒有需要優先處理的項目。", "回到首頁", "home")}`; }
