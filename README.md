@@ -40,7 +40,7 @@ node scripts/serve.mjs
 
 應用程式使用 Firebase Authentication 與 Firestore Web SDK。Firestore 將資料分別存於 `users/{uid}/resources`、`folders`、`tags` 和 `settings`；規則只允許已登入的相同 UID 讀寫。原有本機資料不會自動上傳，只有在首次登入後明確按「同意並上傳」才會匯入。雲端資料在此瀏覽器及已登入帳號間同步；Firestore Security Rules 必須先部署，再啟用雲端存取。
 
-Gemini 功能透過 Firebase AI Logic 的 Gemini Developer API 呼叫，使用者可在設定中同意後開啟。新增收藏時會將該筆使用者提供的網址／文字和敘述送出以產生摘要、標籤；AI 小助理預設只收到問題和目前對話最近 8 則訊息。勾選「回答時參考我的收藏」後，才會在本機比對並附上最多 5 筆相關收藏。系統不抓取網頁本文，聊天紀錄不存入 Firestore。使用前必須完成 Firebase Console 的 AI Logic 和 App Check 設定，步驟見下方。
+Gemini 功能透過 Firebase AI Logic 的 Gemini Developer API 呼叫，使用者可在設定中同意後開啟。新增收藏時會將該筆使用者提供的網址／文字和敘述送出以產生摘要、標籤；AI 小助理預設只收到問題和目前對話最近 8 則訊息。勾選「讓 Gemini 搜尋我的收藏」後，會傳送全部收藏及完整資料夾階層，供 Gemini 語意搜尋並回答收藏位置、資料夾和子資料夾數量；勾選狀態會保留至使用者關閉。系統不抓取網頁本文，聊天紀錄不存入 Firestore。使用前必須完成 Firebase Console 的 AI Logic 和 App Check 設定，步驟見下方。
 
 ## 執行檢查
 
