@@ -32,7 +32,7 @@ function seed() {
     { id: "resource_3", url: "https://www.instagram.com/", normalizedUrl: "https://www.instagram.com/", sourceHost: "instagram.com", sourceSite: "Instagram", title: "品牌色彩靈感收藏", description: "觀察品牌如何使用低飽和色彩。", folderId: "folder_design", tagIds: ["tag_ideas"], status: "待閱讀", dueDate: null, completedAt: null, aiSummary: null, aiSuggestedTags: [], aiGeneratedAt: null, createdAt: new Date(Date.now() - 172800000).toISOString(), updatedAt: now },
     { id: "resource_4", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript", normalizedUrl: "https://developer.mozilla.org/en-US/docs/Web/JavaScript", sourceHost: "developer.mozilla.org", sourceSite: "developer.mozilla.org", title: "JavaScript 指南", description: "日常查閱的語言文件。", folderId: "inbox", tagIds: ["tag_tools"], status: "已完成", dueDate: new Date(Date.now() - 86400000).toISOString().slice(0, 10), completedAt: now, aiSummary: null, aiSuggestedTags: [], aiGeneratedAt: null, createdAt: new Date(Date.now() - 259200000).toISOString(), updatedAt: now }
   ];
-  return { user: null, folders, tags, resources, preferences: { captureDetailsPromptEnabled: true, aiEnabled: false, aiDataConsentAcceptedAt: null, aiDataConsentVersion: 0, createdAt: now, updatedAt: now }, lastViewed: "home" };
+  return { user: null, folders, tags, resources, preferences: { captureDetailsPromptEnabled: false, aiEnabled: false, aiDataConsentAcceptedAt: null, aiDataConsentVersion: 0, createdAt: now, updatedAt: now }, lastViewed: "home" };
 }
 
 function emptyAccount(user = null) {

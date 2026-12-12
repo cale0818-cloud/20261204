@@ -87,7 +87,7 @@ async function fetchSnapshot(ctx) {
   const tags = tagsResult.docs.map(item => ({ id: item.id, ...item.data() }));
   const resources = resourcesResult.docs.map(item => ({ id: item.id, ...item.data() }));
   const preferences = preferencesResult.exists() ? preferencesResult.data() : {
-    captureDetailsPromptEnabled: true,
+    captureDetailsPromptEnabled: false,
     aiEnabled: false,
     aiDataConsentAcceptedAt: null,
     aiDataConsentVersion: 0,
@@ -150,7 +150,15 @@ export const firebaseDataService = {
     }
     const preferences = localData?.preferences;
     if (preferences && typeof preferences === "object") {
-      operations.push({ type: "set", collection: "settings", id: "preferences", data: storedRecord({ ...preferences, id: "preferences" }) });
+      const importedPreferences = remote.hasPreferences ? { ...preferences } : {
+        ...preferences,
+        captureDetailsPromptEnabled: false,
+        aiEnabled: false,
+        aiDataConsentAcceptedAt: null,
+        aiDataConsentVersion: 0
+      };
+      if (!remote.hasPreferences) delete importedPreferences.accountSetupNoticeSeenAt;
+      operations.push({ type: "set", collection: "settings", id: "preferences", data: storedRecord({ ...importedPreferences, id: "preferences" }) });
     }
     await commitOperations(ctx, operations);
     return this.getSnapshot();

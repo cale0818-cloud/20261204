@@ -13,7 +13,7 @@ const data = isFirebaseConfigured() ? firebaseDataService : mockDataService;
 const RECENT_FOLDERS_KEY = "linkkeeper.recent-folders.v1";
 const cloudImportSkipKey = uid => `linkkeeper.cloud-import-skipped.${encodeURIComponent(uid)}`;
 function readRecentFolderIds() { try { const value=JSON.parse(localStorage.getItem(RECENT_FOLDERS_KEY)||"[]");return Array.isArray(value)?value.filter(id=>typeof id==="string"):[]; } catch { return []; } }
-const state = { snapshot: null, route: "home", routeHistory: [], query: "", filters: { folder: "", tags: [], source: "", status: RESOURCE_STATUS_TABS[0], createdFrom: "", createdTo: "", dueFrom: "", dueTo: "", overdue: false }, modal: null, busy: false, assistantBusy: false, aiMessages: [], online: navigator.onLine, searchOpen: false, recentFolderIds: readRecentFolderIds(), folderResultsExpanded: false, pendingCloudImport: null };
+const state = { snapshot: null, route: "home", routeHistory: [], query: "", filters: { folder: "", tags: [], source: "", status: RESOURCE_STATUS_TABS[0], createdFrom: "", createdTo: "", dueFrom: "", dueTo: "", overdue: false }, modal: null, busy: false, assistantBusy: false, aiMessages: [], online: navigator.onLine, searchOpen: false, recentFolderIds: readRecentFolderIds(), folderResultsExpanded: false, pendingCloudImport: null, pendingAccountSetupNotice: false };
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const icon = (name, size = 20) => {
   const paths = { home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', folder: '<path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', tag: '<path d="M20 13 13 20 3 10V4h6z"/><circle cx="7.5" cy="7.5" r=".5"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8z"/>', close: '<path d="m18 6-12 12M6 6l12 12"/>', arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>', back: '<path d="M19 12H5M11 18l-6-6 6-6"/>', external: '<path d="M14 3h7v7M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>', trash: '<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>', edit: '<path d="m16 4 4 4L9 19H5v-4z"/><path d="m14 6 4 4"/>', check: '<path d="m5 12 4 4L19 6"/>', chevron: '<path d="m9 18 6-6-6-6"/>', spark: '<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2zM19 14l1 2.5 2.5 1-2.5 1L19 21l-1-2.5-2.5-1 2.5-1z"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20"/>', calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>' };
@@ -50,6 +50,33 @@ function maybePromptCloudImport(uid) {
   if (!localData || (!localData.resources.length && !localData.tags.length && !localData.folders.some(folder => !folder.isSystem))) return;
   state.pendingCloudImport = localData;
   state.modal = { type: "cloud-import" };
+}
+function queueAccountSetupNotice() {
+  state.pendingAccountSetupNotice = data === firebaseDataService
+    && !!state.snapshot
+    && !state.snapshot.hasPreferences
+    && !state.snapshot.preferences?.accountSetupNoticeSeenAt;
+}
+function showPendingAccountSetupNotice() {
+  if (!state.pendingAccountSetupNotice || state.modal) return false;
+  state.pendingAccountSetupNotice = false;
+  state.modal = { type: "account-setup" };
+  return true;
+}
+async function finishAccountSetupNotice(openSettings = false) {
+  state.modal = null;
+  state.pendingAccountSetupNotice = false;
+  if (openSettings) {
+    state.route = "settings";
+    location.hash = "/settings";
+  }
+  render();
+  try {
+    await data.savePreferences({ accountSetupNoticeSeenAt: new Date().toISOString() });
+    await refresh();
+  } catch (error) {
+    toast(`提醒狀態無法同步：${error.message || "請稍後重試。"}`, "error");
+  }
 }
 function toast(message, type = "success") {
   const el = document.createElement("div"); el.className = `toast toast-${type}`; el.innerHTML = `${icon(type === "success" ? "check" : "close", 18)}<span>${esc(message)}</span>`; toastRegion.append(el); setTimeout(() => el.remove(), 3600);
@@ -361,11 +388,13 @@ function modalHTML() {
   if(m.type==="delete-resource") body=`<div class="modal-icon modal-icon-danger">${icon("trash",21)}</div><h2>刪除這筆收藏？</h2><p class="modal-copy">「${esc(state.snapshot.resources.find(r=>r.id===m.id)?.url||"未命名收藏")}」將會永久刪除，資料夾和標籤會保留。</p>${foot(`<button class="button button-quiet" data-action="close-modal">取消</button><button class="button button-danger" data-action="confirm-delete-resource" data-id="${m.id}">刪除收藏</button>`)}`;
   if(m.type==="delete-folder") body=folderDeleteForm(m,foot);
   if(m.type==="delete-tag") body=`<div class="modal-icon modal-icon-danger">${icon("trash",21)}</div><h2>刪除這個標籤？</h2><p class="modal-copy">「${esc(tagById(m.id)?.name)}」會從已套用的網址與資料夾移除，其他資料會保留。</p>${foot(`<button class="button button-quiet" data-action="close-modal">取消</button><button class="button button-danger" data-action="confirm-delete-tag" data-id="${m.id}">刪除標籤</button>`)}`;
+  if(m.type==="account-setup") body=`<div class="modal-icon modal-icon-ai">${icon("settings",22)}</div><span class="eyebrow">初次登入</span><h2>設定你的使用偏好</h2><p class="modal-copy">為保護你的資料，新帳號預設關閉「新增後自動開啟分類表單」和 Gemini AI。你可以前往設定查看並自行選擇是否開啟；未開啟前不會呼叫 Gemini 或傳送收藏內容。</p>${foot(`<button class="button button-quiet" data-action="dismiss-account-setup">稍後再說</button><button class="button button-primary" data-action="open-account-settings">前往設定 ${icon("arrow",16)}</button>`)}`;
   if(m.type==="consent") body=`<div class="modal-icon modal-icon-ai">${icon("spark",22)}</div><span class="eyebrow">啟用前請閱讀</span><h2>Gemini 資料使用說明</h2><div class="consent-scroll"><p>啟用後，新增收藏時會將該筆<strong>網址或文字內容、敘述與筆記</strong>傳送至 Firebase AI Logic 的 Gemini Developer API，產生摘要與標籤建議；系統不會擷取網頁本文。</p><p>AI 小助理每次會傳送你的問題和最近 8 則對話訊息。只有勾選「回答時參考我的收藏」時，才會在本機找出並附上最多 5 筆相關收藏的網址、敘述、資料夾、標籤與進度。聊天紀錄只留在目前頁面記憶體，不存入 Firestore；已傳給 Google 的內容無法由本頁撤回。</p><p>Gemini Developer API 免費方案可在不連結 Cloud Billing 的 Spark 專案使用部分模型，但有使用量限制；免費方案提示和回覆可能用於改善 Google 產品。請勿傳送密碼、驗證碼、私人訊息或敏感資料。AI 回覆可能不正確。</p><p>Firebase AI Logic 會強制 App Check。本機測試需要自行將 Firebase Console 顯示的 debug token 登錄至 App Check；不要分享或提交這個 token。</p></div>${foot(`<button class="button button-quiet" data-action="close-modal">先不要</button><button class="button button-primary" data-action="accept-ai-consent">我已了解並同意</button>`)}`;
   if(m.type==="cloud-import") {
     const localData=state.pendingCloudImport||{resources:[],folders:[],tags:[]};
     const folderCount=localData.folders.filter(folder=>!folder.isSystem).length;
-    body=`<div class="modal-icon modal-icon-ai">${icon("external",22)}</div><span class="eyebrow">首次雲端同步</span><h2>要把本機資料上傳嗎？</h2><p class="modal-copy">你目前有 ${localData.resources.length} 筆收藏、${folderCount} 個資料夾和 ${localData.tags.length} 個標籤。本機資料目前仍留在這部裝置。</p><div class="consent-scroll"><p>選擇上傳後，這些資料與收藏流程偏好設定會傳送到 Linkkeeper 的 Firebase Firestore 帳戶資料區。安全規則會限制每個帳號只讀寫自己的資料。若雲端已有其他內容，系統會阻止匯入以免覆蓋。選擇略過，本機原資料會保留，但不會自動上傳。</p></div>${foot(`<button class="button button-quiet" data-action="skip-cloud-import" ${state.busy?"disabled":""}>先不匯入</button><button class="button button-primary" data-action="import-cloud-data" ${state.busy?"disabled":""}>${state.busy?"上傳中…":"同意並上傳"}</button>`)}`;
+    const preferenceNote=state.snapshot?.hasPreferences?"收藏流程偏好設定也會一併傳送到你的 Firestore 帳戶資料區。":"新帳號的自動分類與 Gemini AI 會維持關閉，不會沿用本機設定。";
+    body=`<div class="modal-icon modal-icon-ai">${icon("external",22)}</div><span class="eyebrow">首次雲端同步</span><h2>要把本機資料上傳嗎？</h2><p class="modal-copy">你目前有 ${localData.resources.length} 筆收藏、${folderCount} 個資料夾和 ${localData.tags.length} 個標籤。本機資料目前仍留在這部裝置。</p><div class="consent-scroll"><p>選擇上傳後，收藏資料會傳送到 Linkkeeper 的 Firebase Firestore 帳戶資料區。${preferenceNote}安全規則會限制每個帳號只讀寫自己的資料。若雲端已有其他內容，系統會阻止匯入以免覆蓋。選擇略過，本機原資料會保留，但不會自動上傳。</p></div>${foot(`<button class="button button-quiet" data-action="skip-cloud-import" ${state.busy?"disabled":""}>先不匯入</button><button class="button button-primary" data-action="import-cloud-data" ${state.busy?"disabled":""}>${state.busy?"上傳中…":"同意並上傳"}</button>`)}`;
   }
   if(m.type==="saved") body=`<div class="modal-icon modal-icon-success">${icon("check",22)}</div><h2>收藏已儲存</h2><p class="modal-copy">${data===firebaseDataService?"已儲存至你的 Firebase 雲端帳戶。":"已保存在本機示範資料中。"}</p>${foot(`<button class="button button-quiet" data-action="close-modal">完成</button><button class="button button-primary" data-action="open-saved" data-id="${m.id}">開啟收藏 ${icon("arrow",16)}</button>`)}`;
   if(m.type==="delete-account") body=`<div class="modal-icon modal-icon-danger">${icon("trash",21)}</div><span class="eyebrow">刪除${data===firebaseDataService?"雲端":"此裝置"}的資料</span><h2>確定刪除收藏資料？</h2><p class="modal-copy">這會刪除此 Google 帳號${data===firebaseDataService?"在 Firebase Firestore 的":"在目前瀏覽器中的"}收藏、資料夾、標籤及設定，並登出。Google 帳號本身不會被刪除；此操作無法復原。${data===firebaseDataService?"若本機仍有原始副本，不會一併刪除。":""}</p><form id="delete-account-form"><label class="field-label">請輸入「刪除」確認<input name="confirmText" required autocomplete="off" placeholder="刪除"></label>${foot(`<button type="button" class="button button-quiet" data-action="close-modal">取消</button><button class="button button-danger" type="submit">刪除${data===firebaseDataService?"雲端":"本機"}資料</button>`)}</form>`;
@@ -401,7 +430,7 @@ function detailModal(m) {
 
 async function handleClick(event) {
   const backdrop = event.target.closest(".modal-backdrop");
-  if (backdrop && event.target === backdrop) { state.modal = null; render(); return; }
+  if (backdrop && event.target === backdrop) { if(state.modal?.type==="account-setup"){await finishAccountSetupNotice();return;} state.modal = null; render(); return; }
   const routeEl=event.target.closest("[data-route]"); if(routeEl){ setRoute(routeEl.dataset.route); document.querySelector("#sidebar")?.classList.remove("open"); return; }
   const folderEl=event.target.closest("button[data-folder]"); if(folderEl){ setRoute(`folder/${folderEl.dataset.folder}`); return; }
   const actionEl=event.target.closest("[data-action]"); if(!actionEl)return; const a=actionEl.dataset.action, id=actionEl.dataset.id;
@@ -415,17 +444,19 @@ async function handleClick(event) {
       const account=await signInWithGoogle();if(!account)return;
       const accountData=authUserData(account);
       await data.signIn(accountData);state.busy=false;state.route="home";location.hash="/home";await refresh();
+      queueAccountSetupNotice();
       maybePromptCloudImport(accountData.uid);
-      if(state.modal?.type==="cloud-import")render();
+      if(!state.modal)showPendingAccountSetupNotice();
+      render();
     }
     catch(error){state.busy=false;toast(authErrorMessage(error),"error");render();}
     return;
   }
   if(a==="retry"){ state.loadError=null; await refresh(); return; }
-  if(a==="logout"){if(isFirebaseConfigured())await signOutGoogle();await data.signOut();state.snapshot=null;state.aiMessages=[];state.assistantBusy=false;state.route="home";state.modal=null;renderLogin();return;}
+  if(a==="logout"){if(isFirebaseConfigured())await signOutGoogle();await data.signOut();state.snapshot=null;state.aiMessages=[];state.assistantBusy=false;state.route="home";state.modal=null;state.pendingAccountSetupNotice=false;renderLogin();return;}
   if(a==="skip-cloud-import"){
     try{localStorage.setItem(cloudImportSkipKey(user()?.uid),"1");}catch{}
-    state.pendingCloudImport=null;state.modal=null;render();toast("本機資料保留在此裝置，尚未上傳雲端。","success");return;
+    state.pendingCloudImport=null;state.modal=null;showPendingAccountSetupNotice();render();toast("本機資料保留在此裝置，尚未上傳雲端。","success");return;
   }
   if(a==="review-cloud-import"){
     const localData=readLocalDataForCloudMigration(user()?.uid);
@@ -435,7 +466,7 @@ async function handleClick(event) {
   if(a==="import-cloud-data"){
     const localData=state.pendingCloudImport;if(!localData)return;
     state.busy=true;render();
-    try{await data.importLocalData(localData);try{localStorage.removeItem(cloudImportSkipKey(user()?.uid));}catch{}state.pendingCloudImport=null;state.modal=null;state.busy=false;await refresh();toast("本機資料已上傳至 Firestore。","success");}
+    try{await data.importLocalData(localData);try{localStorage.removeItem(cloudImportSkipKey(user()?.uid));}catch{}state.pendingCloudImport=null;state.modal=null;state.busy=false;await refresh();showPendingAccountSetupNotice();if(state.modal)render();toast("本機資料已上傳至 Firestore。","success");}
     catch(error){state.busy=false;render();toast(error.message||"雲端匯入失敗，請重試。","error");}
     return;
   }
@@ -470,7 +501,9 @@ async function handleClick(event) {
   if(a==="edit-tag"){state.modal={type:"tag",id};render();return;}
   if(a==="delete-tag"){state.modal={type:"delete-tag",id};render();return;}
   if(a==="confirm-delete-tag"){await data.deleteTag(id);state.modal=null;await refresh();toast("標籤已刪除");return;}
-  if(a==="close-modal"){state.modal=null;render();return;}
+  if(a==="dismiss-account-setup"){await finishAccountSetupNotice();return;}
+  if(a==="open-account-settings"){await finishAccountSetupNotice(true);return;}
+  if(a==="close-modal"){if(state.modal?.type==="account-setup"){await finishAccountSetupNotice();return;}state.modal=null;render();return;}
   if(a==="remove-url-prefix"){
     const field=actionEl.closest(".url-entry")?.querySelector('input[name="url"]'), prefix=field?.dataset.autoPrefix;
     if(!field||!prefix)return;
@@ -679,6 +712,6 @@ document.addEventListener("input",event=>{
 });
 window.addEventListener("hashchange",()=>{const route=location.hash.replace(/^#\/?/,"")||"home";state.route=route;if(route.startsWith("folder/"))recordFolderVisit(route.split("/")[1]);state.modal=null;render();});
 window.addEventListener("online",()=>{state.online=true;render();});window.addEventListener("offline",()=>{state.online=false;render();});
-document.addEventListener("keydown",event=>{if(event.isComposing||event.keyCode===229||event.target.dataset.searchComposing==="true")return;if(state.modal?.type==="saved"&&event.key==="Enter"){event.preventDefault();state.modal=null;render();return;}if(handleResourceFilterKeydown(event))return;const remove=event.target.closest?.(".url-prefix-remove");if(remove&&(event.key==="Enter"||event.key===" ")){event.preventDefault();remove.click();return;}if(event.key==="Escape"&&state.modal){state.modal=null;render();}if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){event.preventDefault();if(state.route!=="resources")setRoute("resources");setTimeout(()=>document.querySelector("#main-search")?.focus(),20);}});
-async function init(){state.route=location.hash.replace(/^#\/?/,"")||"home";try{if(isFirebaseConfigured()){const account=await getCurrentGoogleUser();if(!account){await data.signOut();state.snapshot=null;renderLogin();return;}const accountData=authUserData(account);await data.signIn(accountData);state.snapshot=await data.getSnapshot();maybePromptCloudImport(accountData.uid);}else state.snapshot=await data.getSnapshot();if(state.route.startsWith("folder/"))recordFolderVisit(state.route.split("/")[1]);render();if(state.route==="home")setTimeout(()=>document.querySelector("#home-capture")?.focus(),0);}catch(e){state.loadError=authErrorMessage(e);render();}}
+document.addEventListener("keydown",event=>{if(event.isComposing||event.keyCode===229||event.target.dataset.searchComposing==="true")return;if(state.modal?.type==="saved"&&event.key==="Enter"){event.preventDefault();state.modal=null;render();return;}if(handleResourceFilterKeydown(event))return;const remove=event.target.closest?.(".url-prefix-remove");if(remove&&(event.key==="Enter"||event.key===" ")){event.preventDefault();remove.click();return;}if(event.key==="Escape"&&state.modal){event.preventDefault();if(state.modal.type==="account-setup")finishAccountSetupNotice();else{state.modal=null;render();}return;}if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){event.preventDefault();if(state.route!=="resources")setRoute("resources");setTimeout(()=>document.querySelector("#main-search")?.focus(),20);}});
+async function init(){state.route=location.hash.replace(/^#\/?/,"")||"home";try{if(isFirebaseConfigured()){const account=await getCurrentGoogleUser();if(!account){await data.signOut();state.snapshot=null;renderLogin();return;}const accountData=authUserData(account);await data.signIn(accountData);state.snapshot=await data.getSnapshot();queueAccountSetupNotice();maybePromptCloudImport(accountData.uid);}else state.snapshot=await data.getSnapshot();if(state.route.startsWith("folder/"))recordFolderVisit(state.route.split("/")[1]);if(!state.modal)showPendingAccountSetupNotice();render();if(state.route==="home")setTimeout(()=>document.querySelector("#home-capture")?.focus(),0);}catch(e){state.loadError=authErrorMessage(e);render();}}
 init();
