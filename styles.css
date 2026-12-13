@@ -372,3 +372,8 @@ html,body,#app,.app-shell,.main-area{background-color:#f5f8f5!important;color:#2
 .ai-result .suggested-tag.ai-summary-apply{display:block;width:100%;margin:0;padding:9px 11px;text-align:left;line-height:1.55;font-size:12px;overflow-wrap:anywhere}
 @media(max-width:560px){.resource-folder-path{margin-bottom:3px}.resource-description{margin-top:4px}.resource-date-line{margin-left:9px}}
 .workspace-tab{font-weight:600}
+.page-heading h1>.status-pill{padding:5px 10px;border:1px solid;border-radius:999px;font-size:12px;line-height:1.25;font-weight:700;box-shadow:none;vertical-align:middle}
+.page-heading h1>.status-pill.status-unread{color:#755616!important;background:#f5e6b9!important;border-color:#e4cf8d}
+.page-heading h1>.status-pill.status-progress{color:#365f96!important;background:#dceafb!important;border-color:#b7cbe7}
+.page-heading h1>.status-pill.status-done{color:#347553!important;background:#dceddf!important;border-color:#b6d4be}
+.page-heading h1>.status-pill.status-paused{color:#626573!important;background:#e1e4ec!important;border-color:#c7ccd6}
