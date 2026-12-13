@@ -21,6 +21,8 @@ let mottoRefreshTimer = null;
 let mottoMarqueeStartedAt = null;
 let workspaceNavScrollLeft = 0;
 const mobileFilterTapTimes = new WeakMap();
+const homeNoteEnterState = new WeakMap();
+const HOME_NOTE_DOUBLE_ENTER_MS = 450;
 function startDailyMotto(freshLogin = false) {
   if (mottoRefreshTimer) clearTimeout(mottoRefreshTimer);
   if (freshLogin) clearMottoSession();
@@ -210,17 +212,17 @@ function renderLogin() {
 }
 function workspaceNav() {
   const nav = [
-    { id: "home", label: "首頁", ico: "home", key: "F1" },
-    { id: "resources", label: "所有收藏", ico: "book", key: "F2" },
-    { id: "folders", label: "資料夾", ico: "folder", key: "F3" },
-    { id: "overdue", label: "逾期清單", ico: "clock", key: "F4" },
-    { id: "tags", label: "標籤", ico: "tag", key: "F5" },
-    { id: "assistant", label: "AI 助理", ico: "spark", key: "F6" },
-    { id: "settings", label: "設定", ico: "settings", key: "F7" }
+    { id: "home", label: "首頁", ico: "home" },
+    { id: "resources", label: "所有收藏", ico: "book" },
+    { id: "folders", label: "資料夾", ico: "folder" },
+    { id: "overdue", label: "逾期清單", ico: "clock" },
+    { id: "tags", label: "標籤", ico: "tag" },
+    { id: "assistant", label: "AI 助理", ico: "spark" },
+    { id: "settings", label: "設定", ico: "settings" }
   ];
   return nav.map(item => {
     const active = state.route === item.id || (state.route.startsWith("folder/") && item.id === "folders") || (state.route.startsWith("tag/") && item.id === "tags");
-    return `<button class="workspace-tab ${active ? "active" : ""}" data-route="${item.id}" ${active ? 'aria-current="page"' : ""}><kbd>${item.key}</kbd>${icon(item.ico, 17)}<span>${item.label}</span></button>`;
+    return `<button class="workspace-tab ${active ? "active" : ""}" data-route="${item.id}" ${active ? 'aria-current="page"' : ""}>${icon(item.ico, 17)}<span>${item.label}</span></button>`;
   }).join("");
 }
 function breadcrumb() {
@@ -243,7 +245,7 @@ function pageContent() {
 function pageHeader(eyebrow, title, description, action = "") { const backButton = state.route.startsWith("folder/") || state.route.startsWith("tag/") ? `<button class="page-back" data-action="back-route" aria-label="返回上一頁" title="返回上一頁">${icon("back", 18)}</button>` : ""; const pathLabel = eyebrow; const landscapeClass = state.route === "home" ? "" : " page-heading-landscape"; return `<div class="page-heading${landscapeClass}"><div class="page-heading-main">${backButton}<div class="page-heading-copy"><span class="eyebrow">${pathLabel}</span><h1>${title}</h1><p>${description}</p></div></div>${action}</div>`; }
 function dashboard() {
   const name = esc(user().displayName?.split(" ")[0] || "朋友");
-  return `<div class="home-welcome"><span class="eyebrow">你好 :D，${name}</span><h1>今天要開始行動了嗎？</h1><p>貼上網址後按 Enter 儲存；開啟自動分類時，接著可補上資料夾、標籤、進度和期限。</p><form id="home-capture-form" class="home-capture-form"><input id="home-capture" name="capture" type="text" autocomplete="off" placeholder="貼上網址，或輸入一段文字…" aria-label="輸入網址或文字新增收藏" autofocus><kbd>Enter</kbd><textarea id="home-description" name="description" rows="3" maxlength="2000" placeholder="筆記（選填）" aria-label="筆記，選填"></textarea><button type="button" class="button button-quiet home-classify-button" data-action="home-classify">進入分類 ${icon("arrow", 16)}</button></form></div>`;
+  return `<div class="home-welcome"><span class="eyebrow">你好 :D，${name}</span><h1>今天要開始行動了嗎？</h1><p>輸入網址後按 Enter，或點空白處再按 Enter 儲存；筆記欄單按 Enter 換行，快速連按兩次可儲存。開啟自動分類時，儲存後會接著顯示分類表單。</p><form id="home-capture-form" class="home-capture-form"><input id="home-capture" name="capture" type="text" autocomplete="off" placeholder="貼上網址，或輸入一段文字…" aria-label="輸入網址或文字新增收藏" autofocus><kbd>Enter</kbd><textarea id="home-description" name="description" rows="3" maxlength="2000" placeholder="筆記（選填）" aria-label="筆記，選填"></textarea><button type="button" class="button button-quiet home-classify-button" data-action="home-classify">進入分類 ${icon("arrow", 16)}</button></form></div>`;
 }
 function resourceCount(folderId) { const ids = descendantIds(folderId); return state.snapshot.resources.filter(r => ids.has(r.folderId)).length; }
 function directResourceCount(folderId) { return state.snapshot.resources.filter(resource => resource.folderId === folderId).length; }
@@ -485,7 +487,7 @@ function folderPage(id) {
   const folderProgress = normalizedStatus(folder.status);
   const status = `<span class="status-pill ${statusClass(folderProgress)}" style="display:inline-flex;vertical-align:middle;margin-left:10px;font-size:12px"><i></i>${esc(folderProgress)}</span>`;
   const due = folder.dueDate ? ` · 期限 ${fmtDate(folder.dueDate)}` : " · 未設定期限";
-  return `${pageHeader(esc(pathForFolder(id)), `${esc(folder.name)} ${status}`, `${resources.length} 個網址 · ${subfolders.length} 個子資料夾${due}`, `<button class="button button-quiet" data-action="edit-folder" data-id="${id}">${icon("edit", 17)}編輯資料夾</button>`)}${folderTags.length?`<div class="folder-detail-tags">${folderTags.map(tag=>`<span class="tag-chip">#${esc(tag.name)}</span>`).join("")}</div>`:""}${subfolders.length ? `<div class="folder-subfolders"><div class="list-section-label">子資料夾 <span>${subfolders.length}</span></div>${subfolders.map(folderCard).join("")}</div>` : ""}<div class="section-heading folder-items-heading"><div><span class="eyebrow">資料庫內容</span><h2>收藏 <span class="inline-count">${resources.length}</span></h2></div><button class="text-button" data-action="new-folder" data-parent="${id}">${icon("plus", 16)}新增子資料夾</button></div>${resources.length ? `<div class="resource-list">${resources.map(resourceRow).join("")}</div>` : emptyState("這裡還沒有收藏", "可回首頁 F1 新增收藏，或把收藏移到這個資料夾。", "", "")}`;
+  return `${pageHeader(esc(pathForFolder(id)), `${esc(folder.name)} ${status}`, `${resources.length} 個網址 · ${subfolders.length} 個子資料夾${due}`, `<button class="button button-quiet" data-action="edit-folder" data-id="${id}">${icon("edit", 17)}編輯資料夾</button>`)}${folderTags.length?`<div class="folder-detail-tags">${folderTags.map(tag=>`<span class="tag-chip">#${esc(tag.name)}</span>`).join("")}</div>`:""}${subfolders.length ? `<div class="folder-subfolders"><div class="list-section-label">子資料夾 <span>${subfolders.length}</span></div>${subfolders.map(folderCard).join("")}</div>` : ""}<div class="section-heading folder-items-heading"><div><span class="eyebrow">資料庫內容</span><h2>收藏 <span class="inline-count">${resources.length}</span></h2></div><button class="text-button" data-action="new-folder" data-parent="${id}">${icon("plus", 16)}新增子資料夾</button></div>${resources.length ? `<div class="resource-list">${resources.map(resourceRow).join("")}</div>` : emptyState("這裡還沒有收藏", "可回首頁新增收藏，或把收藏移到這個資料夾。", "", "")}`;
 }
 function tagsPage() { return `${pageHeader("好找的分類", "標籤管理", "點選標籤查看套用的收藏；刪除標籤會從收藏與資料夾移除。", `<button class="button button-primary" data-action="new-tag">${icon("plus", 18)}新增標籤</button>`)}${state.snapshot.tags.length ? `<div class="tag-manager">${state.snapshot.tags.map(t => {const usage=state.snapshot.resources.filter(r=>(r.tagIds||[]).includes(t.id)).length+state.snapshot.folders.filter(folder=>(folder.tagIds||[]).includes(t.id)).length;return `<div class="tag-manager-row"><button class="tag-manager-link" data-route="tag/${esc(t.id)}">#${esc(t.name)}</button><span class="tag-usage">${usage} 個項目</span><button class="tiny-icon" data-action="edit-tag" data-id="${esc(t.id)}" aria-label="重新命名">${icon("edit", 16)}</button><button class="tiny-icon danger-text" data-action="delete-tag" data-id="${esc(t.id)}" aria-label="刪除">${icon("trash", 16)}</button></div>`}).join("")}</div>` : emptyState("還沒有標籤", "新增標籤，讓收藏多一種整理方式。", "新增標籤", "new-tag")}`; }
 function tagPage(id) {
@@ -932,5 +934,46 @@ window.addEventListener("hashchange",()=>{const route=location.hash.replace(/^#\
 window.addEventListener("resize",syncCompactFilterInputs);
 window.addEventListener("online",()=>{state.online=true;render();});window.addEventListener("offline",()=>{state.online=false;render();});
 document.addEventListener("keydown",event=>{if(event.isComposing||event.keyCode===229||event.target.dataset.searchComposing==="true")return;if(state.modal?.type==="saved"&&event.key==="Enter"){event.preventDefault();if(state.busy)return;state.modal=null;render();return;}if(handleResourceFilterKeydown(event))return;const remove=event.target.closest?.(".url-prefix-remove");if(remove&&(event.key==="Enter"||event.key===" ")){event.preventDefault();remove.click();return;}if(event.key==="Escape"&&state.modal){event.preventDefault();if(state.busy)return;if(state.modal.type==="account-setup")finishAccountSetupNotice();else if(state.modal.type==="progress-guide")finishProgressGuide();else{state.modal=null;render();}return;}if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){event.preventDefault();if(state.route!=="resources")setRoute("resources");setTimeout(()=>document.querySelector("#main-search")?.focus(),20);}});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.repeat || event.defaultPrevented
+      || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
+      || state.route !== "home" || state.modal) return;
+
+  const form = document.querySelector("#home-capture-form");
+  const note = event.target instanceof Element ? event.target.closest("#home-description") : null;
+  if (!form || state.busy || form.dataset.pending === "true") return;
+
+  if (note instanceof HTMLTextAreaElement) {
+    const now = performance.now();
+    const previous = homeNoteEnterState.get(note);
+    if (previous && now - previous.at <= HOME_NOTE_DOUBLE_ENTER_MS
+        && note.value === previous.expectedValue
+        && note.selectionStart === previous.start + 1
+        && note.selectionEnd === previous.start + 1) {
+      event.preventDefault();
+      homeNoteEnterState.delete(note);
+      note.value = previous.value;
+      note.setSelectionRange(previous.start, previous.start);
+      form.requestSubmit();
+      return;
+    }
+
+    const value = note.value;
+    const start = note.selectionStart;
+    const end = note.selectionEnd;
+    const record = { at: now, value, start, expectedValue: `${value.slice(0, start)}\n${value.slice(end)}` };
+    homeNoteEnterState.set(note, record);
+    setTimeout(() => {
+      if (homeNoteEnterState.get(note) === record) homeNoteEnterState.delete(note);
+    }, HOME_NOTE_DOUBLE_ENTER_MS);
+    return;
+  }
+
+  if (event.target instanceof Element
+      && event.target.closest("input, textarea, select, button, a, [role='button'], [contenteditable='true']")) return;
+  if (!String(form.elements.namedItem("capture")?.value || "").trim()) return;
+  event.preventDefault();
+  form.requestSubmit();
+});
 async function init(){state.route=location.hash.replace(/^#\/?/,"")||"home";try{if(isFirebaseConfigured()){const account=await getCurrentGoogleUser();if(!account){await data.signOut();state.snapshot=null;renderLogin();return;}const accountData=authUserData(account);await data.signIn(accountData);state.snapshot=await data.getSnapshot();queueAccountSetupNotice();maybePromptCloudImport(accountData.uid);}else state.snapshot=await data.getSnapshot();startDailyMotto();state.assistantIncludeLibrary=!!state.snapshot.preferences?.assistantIncludeLibrary;if(state.route.startsWith("folder/"))recordFolderVisit(state.route.split("/")[1]);if(!state.modal)showPendingAccountSetupNotice();render();if(state.route==="home")setTimeout(()=>document.querySelector("#home-capture")?.focus(),0);}catch(e){state.loadError=authErrorMessage(e);render();}}
 init();
