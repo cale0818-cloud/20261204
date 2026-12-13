@@ -365,4 +365,10 @@ html,body,#app,.app-shell,.main-area{background-color:#f5f8f5!important;color:#2
 @keyframes home-grass-sway{from{transform:skewX(-.55deg) translateX(-1px)}to{transform:skewX(.55deg) translateX(1px)}}
 @media(max-width:560px){.main-area.route-home::after{height:clamp(90px,14vh,140px)}.home-cloud{width:105px;height:20px}.home-cloud::before{left:15px;width:31px;height:31px;box-shadow:21px -8px 0 3px rgba(255,255,255,.72),46px 1px 0 0 rgba(255,255,255,.68)}.home-cloud-two{width:130px;height:25px}.home-cloud-two::before{left:21px;width:37px;height:37px;box-shadow:26px -9px 0 4px rgba(255,255,255,.72),57px 2px 0 1px rgba(255,255,255,.67)}.home-cloud-three{width:82px;height:16px}.home-cloud-three::before{left:13px;width:25px;height:25px;box-shadow:18px -6px 0 3px rgba(255,255,255,.65),37px 1px 0 0 rgba(255,255,255,.62)}}
 @media(prefers-reduced-motion:reduce){.main-area.route-home::after,.home-cloud{animation:none}}
+.resource-folder-path{margin-bottom:3px}
+.resource-description{margin-top:4px}
+.resource-date-line{display:block;margin:1px 0 4px 12px;line-height:1.4}
+.resource-date-line .meta-date{font-size:11px}
+.ai-result .suggested-tag.ai-summary-apply{display:block;width:100%;margin:0;padding:9px 11px;text-align:left;line-height:1.55;font-size:12px;overflow-wrap:anywhere}
+@media(max-width:560px){.resource-folder-path{margin-bottom:3px}.resource-description{margin-top:4px}.resource-date-line{margin-left:9px}}
 .workspace-tab{font-weight:600}
