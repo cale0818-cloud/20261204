@@ -135,8 +135,8 @@ function render() {
   app.innerHTML = `${state.online ? "" : `<div class="offline-banner">${icon("clock", 16)} 離線中：操作不會保存，請在重新連線後重試。</div>`}<div class="app-shell"><main class="main-area route-${routeTheme}">${homeSky}<header class="topbar"><button class="topbar-brand" data-route="home" aria-label="回到首頁"><span class="brand-mark">${icon("book", 21)}</span><span>拾鏈 <small>LINKKEEPER</small></span></button><div class="motto-marquee" role="status" aria-label="勵志小語：${esc(state.dailyMotto)}"><div class="motto-track"><span>勵志小語：${esc(state.dailyMotto)}</span><span aria-hidden="true">勵志小語：${esc(state.dailyMotto)}</span></div></div><div class="top-actions">${accountMenuHTML()}</div></header><nav class="workspace-nav" aria-label="工作區選單">${workspaceNav()}</nav><section class="page-content">${pageContent()}</section></main></div>${state.modal ? modalHTML() : ""}`;
   const mottoTrack = app.querySelector(".motto-track");
   if (mottoTrack && mottoMarqueeTime > 0) mottoTrack.style.animationDelay = `-${mottoMarqueeTime}ms`;
-  const workspaceNav = app.querySelector(".workspace-nav");
-  if (workspaceNav) workspaceNav.scrollLeft = workspaceNavScrollLeft;
+  const workspaceNavElement = app.querySelector(".workspace-nav");
+  if (workspaceNavElement) workspaceNavElement.scrollLeft = workspaceNavScrollLeft;
   if (state.route === "assistant") assistantContextPreview();
 }
 function renderLogin() {
