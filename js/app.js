@@ -817,7 +817,7 @@ document.addEventListener("pointerdown",event=>{
   if(isCompactFilterViewport()&&filterInput?.readOnly){
     const now=performance.now(),previous=mobileFilterTapTimes.get(filterInput)||0;
     if(previous&&now-previous<=360){
-      event.preventDefault();mobileFilterTapTimes.delete(filterInput);filterInput.readOnly=false;filterInput.dataset.mobileTyping="true";filterInput.dataset.mobileFilterRefocusing="true";filterInput.blur();filterInput.value="";filterInput.focus({preventScroll:true});filterInput.select();delete filterInput.dataset.mobileFilterRefocusing;
+      mobileFilterTapTimes.delete(filterInput);filterInput.readOnly=false;filterInput.dataset.mobileTyping="true";filterInput.dataset.mobileFilterRefocusing="true";filterInput.blur();filterInput.value="";filterInput.focus({preventScroll:true});delete filterInput.dataset.mobileFilterRefocusing;
     }else{
       mobileFilterTapTimes.set(filterInput,now);
       if(document.activeElement===filterInput)openResourceFilter(filterInput,filterInput.value);
