@@ -816,8 +816,8 @@ document.addEventListener("pointerdown",event=>{
   const filterInput=event.target.closest?.("[data-search-filter]");
   if(isCompactFilterViewport()&&filterInput?.readOnly){
     const now=performance.now(),previous=mobileFilterTapTimes.get(filterInput)||0;
-    if(previous&&now-previous<=360){
-      mobileFilterTapTimes.delete(filterInput);filterInput.readOnly=false;filterInput.dataset.mobileTyping="true";filterInput.dataset.mobileFilterRefocusing="true";filterInput.blur();filterInput.value="";filterInput.focus({preventScroll:true});delete filterInput.dataset.mobileFilterRefocusing;
+    if(previous&&now-previous<=500){
+      mobileFilterTapTimes.delete(filterInput);filterInput.readOnly=false;filterInput.dataset.mobileTyping="true";filterInput.dataset.mobileFilterRefocusing="true";filterInput.blur();filterInput.value="";delete filterInput.dataset.mobileFilterRefocusing;
     }else{
       mobileFilterTapTimes.set(filterInput,now);
       if(document.activeElement===filterInput)openResourceFilter(filterInput,filterInput.value);
