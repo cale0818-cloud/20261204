@@ -20,6 +20,7 @@ let accountMenuOpen = false;
 let mottoRefreshTimer = null;
 let mottoMarqueeTime = 0;
 let workspaceNavScrollLeft = 0;
+const mobileFilterTapTimes = new WeakMap();
 function startDailyMotto(freshLogin = false) {
   if (mottoRefreshTimer) clearTimeout(mottoRefreshTimer);
   if (freshLogin) clearMottoSession();
@@ -171,6 +172,7 @@ function render() {
   const routeTheme = state.route.startsWith("folder/") ? "folders" : state.route;
   const homeSky = routeTheme === "home" ? `<div class="home-sky-clouds" aria-hidden="true"><span class="home-cloud home-cloud-one"></span><span class="home-cloud home-cloud-two"></span><span class="home-cloud home-cloud-three"></span></div>` : "";
   app.innerHTML = `${state.online ? "" : `<div class="offline-banner">${icon("clock", 16)} 離線中：操作不會保存，請在重新連線後重試。</div>`}<div class="app-shell"><main class="main-area route-${routeTheme}">${homeSky}<header class="topbar"><button class="topbar-brand" data-route="home" aria-label="回到首頁"><span class="brand-mark">${icon("book", 21)}</span><span>拾鏈 <small>LINKKEEPER</small></span></button><div class="motto-marquee" role="status" aria-label="勵志小語：${esc(state.dailyMotto)}"><div class="motto-track"><span>勵志小語：${esc(state.dailyMotto)}</span><span aria-hidden="true">勵志小語：${esc(state.dailyMotto)}</span></div></div><div class="top-actions">${accountMenuHTML()}</div></header><nav class="workspace-nav" aria-label="工作區選單">${workspaceNav()}</nav><section class="page-content">${pageContent()}</section></main></div>${state.modal ? modalHTML() : ""}`;
+  syncCompactFilterInputs();
   const mottoTrack = app.querySelector(".motto-track");
   if (mottoTrack && mottoMarqueeTime > 0) mottoTrack.style.animationDelay = `-${mottoMarqueeTime}ms`;
   const workspaceNavElement = app.querySelector(".workspace-nav");
@@ -275,6 +277,25 @@ function searchableResourceFilter(key, label, placeholder) {
   const selected = key === "tags" ? "" : resourceFilterOptions(key).find(option => option.value === state.filters[key] && option.value)?.label || "";
   return `<div class="filter-field"><label for="${key}-filter">${label}</label><div class="filter-combobox"><div class="filter-combobox-control"><input id="${key}-filter" type="text" data-search-filter="${key}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${key}-filter-options" autocomplete="off" spellcheck="false" placeholder="${placeholder}" value="${esc(selected)}"><button type="button" class="filter-dropdown-toggle" data-action="toggle-search-filter" data-filter-key="${key}" tabindex="-1" aria-label="展開${label}選單" aria-controls="${key}-filter-options" aria-expanded="false">${icon("chevron", 15)}</button></div><div id="${key}-filter-options" class="filter-options" role="listbox" aria-label="${label}" ${key === "tags" ? 'aria-multiselectable="true"' : ""} hidden>${resourceFilterOptionsHTML(key)}</div></div></div>`;
 }
+function isCompactFilterViewport() { return window.matchMedia("(max-width: 1024px)").matches; }
+function syncCompactFilterInputs() {
+  const compact = isCompactFilterViewport();
+  document.querySelectorAll("[data-search-filter]").forEach(input => {
+    if (!compact) {
+      input.readOnly = false;
+      delete input.dataset.mobileTyping;
+      mobileFilterTapTimes.delete(input);
+      return;
+    }
+    input.readOnly = input.dataset.mobileTyping !== "true";
+  });
+}
+function lockCompactFilterInput(input) {
+  if (!isCompactFilterViewport()) return;
+  input.readOnly = true;
+  delete input.dataset.mobileTyping;
+  mobileFilterTapTimes.delete(input);
+}
 function selectedResourceTagsHTML() {
   return state.filters.tags.map(tagById).filter(Boolean).map(tag => `<button type="button" class="active-filter-tag" data-action="remove-tag-filter" data-tag="${esc(tag.id)}" aria-label="移除標籤篩選 ${esc(tag.name)}">#${esc(tag.name)} ${icon("close", 13)}</button>`).join("");
 }
@@ -298,6 +319,7 @@ function resourcePage() {
         ${searchableResourceFilter("source", "來源網站", "搜尋或選擇網站")}
         ${searchableResourceFilter("tags", "使用者標籤", "搜尋標籤（可多選）")}
       </div>
+      <small class="mobile-filter-hint">點一下開啟選單；快速連點兩下可輸入文字搜尋。</small>
       <div id="active-filter-tags" class="active-filter-tags" ${filters.tags.length ? "" : "hidden"}>${selectedResourceTagsHTML()}</div>
       <details class="advanced-filters" ${filters.createdFrom || filters.createdTo || filters.dueFrom || filters.dueTo || filters.overdue ? "open" : ""}>
         <summary>日期與期限篩選 <span data-date-filter-summary>${filters.overdue || filters.createdFrom || filters.createdTo || filters.dueFrom || filters.dueTo ? "已套用條件" : "選填"}</span></summary>
@@ -362,6 +384,7 @@ function selectResourceFilter(key, value) {
     state.filters[key] = value;
     input.value = resourceFilterOptions(key).find(option => option.value === value && value)?.label || "";
   }
+  lockCompactFilterInput(input);
   input.closest(".filter-combobox").querySelector(".filter-options").innerHTML = resourceFilterOptionsHTML(key);
   updateResourceResults();
   input.focus({ preventScroll: true });
@@ -650,7 +673,7 @@ async function handleClick(event) {
   if(a==="skip-classification"){state.modal={type:"saved",id};render();return;}
   if(a==="open-saved"){state.modal={type:"details",id};render();return;}
   if(a==="remove-tag-filter"){state.filters.tags=state.filters.tags.filter(x=>x!==actionEl.dataset.tag);document.querySelector("#tags-filter-options").innerHTML=resourceFilterOptionsHTML("tags");updateResourceResults();return;}
-  if(a==="toggle-search-filter"){const input=document.querySelector(`[data-search-filter="${actionEl.dataset.filterKey}"]`),open=input.getAttribute("aria-expanded")==="false";input.focus({preventScroll:true});if(open)openResourceFilter(input,"");else closeResourceFilter(input);return;}
+  if(a==="toggle-search-filter"){const input=document.querySelector(`[data-search-filter="${actionEl.dataset.filterKey}"]`),open=input.getAttribute("aria-expanded")==="false";lockCompactFilterInput(input);input.focus({preventScroll:true});if(open)openResourceFilter(input,"");else closeResourceFilter(input);return;}
   if(a==="select-search-filter"){selectResourceFilter(actionEl.dataset.filterKey,actionEl.dataset.filterValue);return;}
   if(a==="resource-status-tab"){
     state.filters.status=actionEl.dataset.status;
@@ -790,6 +813,16 @@ document.addEventListener("change",async event=>{
   if(el.matches("[data-action='quick-status']")){const id=el.dataset.id,r=state.snapshot.resources.find(x=>x.id===id);if(r){try{await data.replaceResource(id,{status:el.value});await refresh();state.modal={type:"details",id};render();toast("進度已更新");}catch(error){el.value=r.status;toast(error.message,"error");}}return;}
 });
 document.addEventListener("pointerdown",event=>{
+  const filterInput=event.target.closest?.("[data-search-filter]");
+  if(isCompactFilterViewport()&&filterInput?.readOnly){
+    const now=performance.now(),previous=mobileFilterTapTimes.get(filterInput)||0;
+    if(previous&&now-previous<=360){
+      event.preventDefault();mobileFilterTapTimes.delete(filterInput);filterInput.readOnly=false;filterInput.dataset.mobileTyping="true";filterInput.dataset.mobileFilterRefocusing="true";filterInput.blur();filterInput.value="";filterInput.focus({preventScroll:true});filterInput.select();delete filterInput.dataset.mobileFilterRefocusing;
+    }else{
+      mobileFilterTapTimes.set(filterInput,now);
+      if(document.activeElement===filterInput)openResourceFilter(filterInput,filterInput.value);
+    }
+  }
   document.querySelectorAll('[data-search-filter][aria-expanded="true"]').forEach(input=>{
     if(!input.closest(".filter-combobox").contains(event.target))closeResourceFilter(input);
   });
@@ -808,7 +841,7 @@ document.addEventListener("focusin",event=>{
 });
 document.addEventListener("focusout",event=>{
   const input=event.target;
-  if(input.matches?.("[data-search-filter]")){if(!input.closest(".filter-combobox").contains(event.relatedTarget))closeResourceFilter(input);return;}
+  if(input.matches?.("[data-search-filter]")){if(input.dataset.mobileFilterRefocusing==="true")return;if(!input.closest(".filter-combobox").contains(event.relatedTarget))closeResourceFilter(input);if(isCompactFilterViewport())lockCompactFilterInput(input);return;}
   if(!(input instanceof HTMLInputElement)||input.name!=="url"||input.form?.id!=="resource-form")return;
   const prefix=input.dataset.autoPrefix;if(!prefix)return;
   if(input.dataset.keepPrefixChip==="true"||event.relatedTarget?.closest(".url-prefix-remove")){delete input.dataset.keepPrefixChip;return;}
@@ -855,6 +888,7 @@ document.addEventListener("input",event=>{
   }
 });
 window.addEventListener("hashchange",()=>{const route=location.hash.replace(/^#\/?/,"")||"home";state.route=route;if(route.startsWith("folder/"))recordFolderVisit(route.split("/")[1]);state.modal=null;render();});
+window.addEventListener("resize",syncCompactFilterInputs);
 window.addEventListener("online",()=>{state.online=true;render();});window.addEventListener("offline",()=>{state.online=false;render();});
 document.addEventListener("keydown",event=>{if(event.isComposing||event.keyCode===229||event.target.dataset.searchComposing==="true")return;if(state.modal?.type==="saved"&&event.key==="Enter"){event.preventDefault();if(state.busy)return;state.modal=null;render();return;}if(handleResourceFilterKeydown(event))return;const remove=event.target.closest?.(".url-prefix-remove");if(remove&&(event.key==="Enter"||event.key===" ")){event.preventDefault();remove.click();return;}if(event.key==="Escape"&&state.modal){event.preventDefault();if(state.busy)return;if(state.modal.type==="account-setup")finishAccountSetupNotice();else{state.modal=null;render();}return;}if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){event.preventDefault();if(state.route!=="resources")setRoute("resources");setTimeout(()=>document.querySelector("#main-search")?.focus(),20);}});
 async function init(){state.route=location.hash.replace(/^#\/?/,"")||"home";try{if(isFirebaseConfigured()){const account=await getCurrentGoogleUser();if(!account){await data.signOut();state.snapshot=null;renderLogin();return;}const accountData=authUserData(account);await data.signIn(accountData);state.snapshot=await data.getSnapshot();queueAccountSetupNotice();maybePromptCloudImport(accountData.uid);}else state.snapshot=await data.getSnapshot();startDailyMotto();state.assistantIncludeLibrary=!!state.snapshot.preferences?.assistantIncludeLibrary;if(state.route.startsWith("folder/"))recordFolderVisit(state.route.split("/")[1]);if(!state.modal)showPendingAccountSetupNotice();render();if(state.route==="home")setTimeout(()=>document.querySelector("#home-capture")?.focus(),0);}catch(e){state.loadError=authErrorMessage(e);render();}}
