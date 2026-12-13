@@ -106,6 +106,44 @@ async function finishAccountSetupNotice(openSettings = false) {
 function toast(message, type = "success") {
   const el = document.createElement("div"); el.className = `toast toast-${type}`; el.innerHTML = `${icon(type === "success" ? "check" : "close", 18)}<span>${esc(message)}</span>`; toastRegion.append(el); setTimeout(() => el.remove(), 3600);
 }
+function markFormPending(form, message) {
+  form.dataset.pending = "true";
+  form.setAttribute("aria-busy", "true");
+  const status = form.querySelector("[data-operation-status]") || document.createElement("p");
+  if (!status.parentElement) {
+    status.className = "operation-status";
+    status.dataset.operationStatus = "";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    const anchor = form.querySelector(".modal-footer, .home-classify-button");
+    form.insertBefore(status, anchor || null);
+  }
+  status.textContent = message;
+  status.hidden = false;
+  const modalClose = form.closest(".modal-card")?.querySelector(".modal-close");
+  const controls = [...new Set([...form.querySelectorAll("button, input, textarea, select"), ...(modalClose ? [modalClose] : [])])];
+  const disabledBefore = controls.map(control => control.disabled);
+  controls.forEach(control => { control.disabled = true; });
+  return () => {
+    if (!form.isConnected) return;
+    form.removeAttribute("aria-busy");
+    delete form.dataset.pending;
+    controls.forEach((control, index) => { control.disabled = disabledBefore[index]; });
+    status.hidden = true;
+  };
+}
+function markButtonPending(button, message) {
+  const originalHTML = button.innerHTML;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.textContent = message;
+  return () => {
+    if (!button.isConnected) return;
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    button.innerHTML = originalHTML;
+  };
+}
 function recordFolderVisit(id) { if(!id||!state.snapshot?.folders.some(folder=>folder.id===id&&!folder.isSystem))return;state.recentFolderIds=[id,...state.recentFolderIds.filter(folderId=>folderId!==id&&state.snapshot.folders.some(folder=>folder.id===folderId&&!folder.isSystem))];try{localStorage.setItem(RECENT_FOLDERS_KEY,JSON.stringify(state.recentFolderIds));}catch{} }
 function setRoute(route, recordHistory = true) { if (recordHistory && route !== state.route) { state.routeHistory.push(state.route); if (state.routeHistory.length > 30) state.routeHistory.shift(); } state.route = route; accountMenuOpen = false; if(route.startsWith("folder/"))recordFolderVisit(route.split("/")[1]); state.modal = null; state.query = ""; state.filters = { folder: "", tags: [], source: "", status: DEFAULT_RESOURCE_STATUS, createdFrom: "", createdTo: "", dueFrom: "", dueTo: "", overdue: false }; location.hash = `/${route}`; render(); if(route==="home")setTimeout(()=>document.querySelector("#home-capture")?.focus(),0); }
 const user = () => state.snapshot?.user;
@@ -513,7 +551,7 @@ async function handleClick(event) {
     document.querySelector("[data-action='toggle-account-menu']")?.setAttribute("aria-expanded", "false");
   }
   const backdrop = event.target.closest(".modal-backdrop");
-  if (backdrop && event.target === backdrop) { if(state.modal?.type==="account-setup"){await finishAccountSetupNotice();return;} state.modal = null; render(); return; }
+  if (backdrop && event.target === backdrop) { if(state.busy)return; if(state.modal?.type==="account-setup"){await finishAccountSetupNotice();return;} state.modal = null; render(); return; }
   const routeEl=event.target.closest("[data-route]"); if(routeEl){ setRoute(routeEl.dataset.route); document.querySelector("#sidebar")?.classList.remove("open"); return; }
   const folderEl=event.target.closest("button[data-folder]"); if(folderEl){ setRoute(`folder/${folderEl.dataset.folder}`); return; }
   const actionEl=event.target.closest("[data-action]"); if(!actionEl)return; const a=actionEl.dataset.action, id=actionEl.dataset.id;
@@ -575,19 +613,31 @@ async function handleClick(event) {
   }
   if(a==="detail"){state.modal={type:"details",id};render();return;}
   if(a==="delete-resource"){state.modal={type:"delete-resource",id};render();return;}
-  if(a==="confirm-delete-resource"){await data.deleteResource(id);state.modal=null;await refresh();toast("收藏已刪除");return;}
+  if(a==="confirm-delete-resource"){
+    if(state.busy)return;state.busy=true;const restoreButton=markButtonPending(actionEl,"正在刪除…");
+    try{await data.deleteResource(id);state.snapshot.resources=state.snapshot.resources.filter(item=>item.id!==id);state.modal=null;state.busy=false;render();toast("收藏已刪除");}
+    catch(error){state.busy=false;restoreButton();toast(error.message||"刪除失敗，請重試。","error");}return;
+  }
   if(a==="new-folder"){state.modal={type:"folder",parentId:actionEl.dataset.parent||null};render();return;}
   if(a==="edit-folder"){state.modal={type:"folder",id};render();return;}
   if(a==="folder-up"||a==="folder-down"){await data.reorderFolder(id,a==="folder-up"?-1:1);await refresh();return;}
   if(a==="delete-folder"){state.modal={type:"delete-folder",id};render();return;}
-  if(a==="confirm-delete-folder"){await data.deleteFolder(id);state.modal=null;if(state.route===`folder/${id}`)state.route="folders";location.hash="/folders";await refresh();toast("資料夾已刪除");return;}
+  if(a==="confirm-delete-folder"){
+    if(state.busy)return;state.busy=true;const restoreButton=markButtonPending(actionEl,"正在刪除…");
+    try{await data.deleteFolder(id);state.modal=null;if(state.route===`folder/${id}`)state.route="folders";location.hash="/folders";state.busy=false;await refresh();toast("資料夾已刪除");}
+    catch(error){state.busy=false;restoreButton();toast(error.message||"刪除失敗，請重試。","error");}return;
+  }
   if(a==="new-tag"){state.modal={type:"tag"};render();return;}
   if(a==="edit-tag"){state.modal={type:"tag",id};render();return;}
   if(a==="delete-tag"){state.modal={type:"delete-tag",id};render();return;}
-  if(a==="confirm-delete-tag"){await data.deleteTag(id);state.modal=null;await refresh();toast("標籤已刪除");return;}
+  if(a==="confirm-delete-tag"){
+    if(state.busy)return;state.busy=true;const restoreButton=markButtonPending(actionEl,"正在刪除…");
+    try{await data.deleteTag(id);state.snapshot.tags=state.snapshot.tags.filter(tag=>tag.id!==id);state.snapshot.resources=state.snapshot.resources.map(item=>({...item,tagIds:item.tagIds.filter(tagId=>tagId!==id)}));state.snapshot.folders=state.snapshot.folders.map(folder=>({...folder,tagIds:(folder.tagIds||[]).filter(tagId=>tagId!==id)}));state.modal=null;state.busy=false;render();toast("標籤已刪除");}
+    catch(error){state.busy=false;restoreButton();toast(error.message||"刪除失敗，請重試。","error");}return;
+  }
   if(a==="dismiss-account-setup"){await finishAccountSetupNotice();return;}
   if(a==="open-account-settings"){await finishAccountSetupNotice(true);return;}
-  if(a==="close-modal"){if(state.modal?.type==="account-setup"){await finishAccountSetupNotice();return;}state.modal=null;render();return;}
+  if(a==="close-modal"){if(state.busy)return;if(state.modal?.type==="account-setup"){await finishAccountSetupNotice();return;}state.modal=null;render();return;}
   if(a==="remove-url-prefix"){
     const field=actionEl.closest(".url-entry")?.querySelector('input[name="url"]'), prefix=field?.dataset.autoPrefix;
     if(!field||!prefix)return;
@@ -622,12 +672,15 @@ async function handleClick(event) {
   if(a==="adopt-summary"){const r=state.snapshot.resources.find(x=>x.id===id);if(r?.aiSummary){await data.replaceResource(id,{description:r.aiSummary});await refresh();state.modal={type:"details",id};render();toast("摘要已採用至描述");}return;}
   if(a==="adopt-ai-tag"){const label=actionEl.dataset.tag;let tag=state.snapshot.tags.find(t=>t.name.trim().toLowerCase()===label.trim().toLowerCase());if(!tag)tag=await data.saveTag(label);const r=state.snapshot.resources.find(x=>x.id===id);await data.replaceResource(id,{tagIds:[...new Set([...(r?.tagIds||[]),tag.id])]});await refresh();state.modal={type:"details",id};render();toast(`已套用「${label}」標籤`);return;}
 }
-async function runAi(id) {
-  if(!isGeminiEnabled()){toast("請先至設定啟用 Gemini AI 功能", "error");return;}
-  const r=state.snapshot.resources.find(x=>x.id===id);if(!r)return; state.busy=true;state.modal={type:"details",id,generating:true};render();
-  try{const suggestion=await geminiAiService.suggest({url:r.normalizedUrl||r.url,description:resourceNotes(r)});await data.replaceResource(id,{aiSummary:suggestion.summary,aiSuggestedTags:suggestion.tags,aiGeneratedAt:suggestion.generatedAt});await refresh();state.modal={type:"details",id};render();toast("已產生 Gemini 建議");}
-  catch(e){state.modal={type:"details",id};render();toast(`AI 建議暫時無法產生：${e.message}`,"error");}
-  finally{state.busy=false;}
+async function generateAiSuggestions(id) {
+  if(!isGeminiEnabled())return;
+  const resource=state.snapshot.resources.find(item=>item.id===id);if(!resource)return;
+  try{
+    const suggestion=await geminiAiService.suggest({url:resource.normalizedUrl||resource.url,description:resourceNotes(resource)});
+    const updated=await data.replaceResource(id,{aiSummary:suggestion.summary,aiSuggestedTags:suggestion.tags,aiGeneratedAt:suggestion.generatedAt});
+    state.snapshot.resources=state.snapshot.resources.map(item=>item.id===id?updated:item);
+    if(state.modal?.type==="details"&&state.modal.id===id)render();
+  }catch(error){toast(`收藏已儲存；AI 建議暫時無法產生：${error.message||"請稍後再試。"}`,"error");}
 }
 function duplicateName(name, id, parentId, type) {
   const norm=name.trim().toLocaleLowerCase();
@@ -664,47 +717,47 @@ async function handleSubmit(event) {
     return;
   }
   if(form.id==="home-capture-form"){
-    event.preventDefault();if(state.busy)return;const url=String(form.elements.namedItem("capture")?.value||"").trim(),description=String(form.elements.namedItem("description")?.value||"").trim();if(!url){form.elements.namedItem("capture")?.focus();return;}
+    event.preventDefault();if(state.busy||form.dataset.pending==="true")return;const url=String(form.elements.namedItem("capture")?.value||"").trim(),description=String(form.elements.namedItem("description")?.value||"").trim();if(!url){form.elements.namedItem("capture")?.focus();return;}
     const parsedUrl=parseResourceUrl(normalizeResourceUrl(url)),source=parsedUrl?{host:parsedUrl.host,site:parsedUrl.site}:{host:"",site:""},openClassification=state.snapshot.preferences.captureDetailsPromptEnabled;
     const payload={url,normalizedUrl:parsedUrl?.url||null,sourceHost:source.host,sourceSite:source.site,title:"",description,folderId:"inbox",tagIds:[],status:"暫不處理",dueDate:null,aiSummary:null,aiSuggestedTags:[],aiGeneratedAt:null};
-    state.busy=true;try{
-      const saved=await data.saveResource(payload);state.snapshot=await data.getSnapshot();state.online=navigator.onLine;
-      let aiError="";
-      if(isGeminiEnabled()){try{const suggestion=await geminiAiService.suggest({url:saved.normalizedUrl||saved.url,description:resourceNotes(saved)});await data.replaceResource(saved.id,{aiSummary:suggestion.summary,aiSuggestedTags:suggestion.tags,aiGeneratedAt:suggestion.generatedAt});state.snapshot=await data.getSnapshot();}catch(error){aiError=error.message||"暫時無法產生建議";}}
+    state.busy=true;const clearPending=markFormPending(form,"正在儲存收藏…");try{
+      const saved=await data.saveResource(payload);state.snapshot.resources.unshift(saved);
       state.busy=false;state.modal=openClassification?{type:"resource",id:saved.id,mode:"classify"}:{type:"saved",id:saved.id};render();
-      if(openClassification){if(aiError)toast(`網址已儲存；AI 建議暫時無法產生：${aiError}`,"error");}
-      else toast(aiError?`收藏已儲存；AI 建議暫時無法產生：${aiError}`:"收藏已儲存",aiError?"error":"success");
-    }catch(error){state.busy=false;toast(error.message||"儲存失敗，請重試。","error");}return;
+      if(!openClassification)toast("收藏已儲存");
+      if(isGeminiEnabled())void generateAiSuggestions(saved.id);
+    }catch(error){state.busy=false;clearPending();toast(error.message||"儲存失敗，請重試。","error");}return;
   }
   if(form.id==="resource-form"){
-    event.preventDefault();const fd=new FormData(form), urlField=form.elements.url, rawUrl=String(fd.get("url")||"").trim(), prefix=urlField.dataset.autoPrefix||"", isUrlInput=!!parseResourceUrl(normalizeResourceUrl(rawUrl)), storedUrl=prefix&&isUrlInput&&!/^https?:\/\//i.test(rawUrl)?`${prefix}${rawUrl}`:rawUrl, mode=form.dataset.mode, id=form.dataset.id||null, saveAction=event.submitter?.dataset.saveAction||"";
+    event.preventDefault();if(state.busy||form.dataset.pending==="true")return;const fd=new FormData(form), urlField=form.elements.url, rawUrl=String(fd.get("url")||"").trim(), prefix=urlField.dataset.autoPrefix||"", isUrlInput=!!parseResourceUrl(normalizeResourceUrl(rawUrl)), storedUrl=prefix&&isUrlInput&&!/^https?:\/\//i.test(rawUrl)?`${prefix}${rawUrl}`:rawUrl, mode=form.dataset.mode, id=form.dataset.id||null, saveAction=event.submitter?.dataset.saveAction||"";
     form.querySelector('[data-error="url"]').textContent="";
     if(!storedUrl){form.querySelector('[data-error="url"]').textContent="請輸入網址或文字內容。";form.elements.url.focus();return;}
     const parsedUrl=parseResourceUrl(normalizeResourceUrl(storedUrl)), source=parsedUrl?{host:parsedUrl.host,site:parsedUrl.site}:{host:"",site:""}, previous=id?state.snapshot.resources.find(r=>r.id===id):null;
     const payload={url:storedUrl,normalizedUrl:parsedUrl?.url||null,sourceHost:source.host,sourceSite:source.site,title:"",description:String(fd.get("description")||"").trim(),folderId:String(fd.get("folderId")||previous?.folderId||"inbox"),tagIds:fd.getAll("tagIds"),status:String(fd.get("status")||previous?.status||"暫不處理"),dueDate:String(fd.get("dueDate")||"")||null,aiSummary:previous?.aiSummary||null,aiSuggestedTags:previous?.aiSuggestedTags||[],aiGeneratedAt:previous?.aiGeneratedAt||null};
     if(mode==="quick") payload.folderId=form.dataset.targetFolder||"inbox";
     if(duplicateFolderInvalid(payload.folderId)){toast("請選擇有效的資料夾。","error");return;}
-    state.busy=true;try{const saved=await data.saveResource(payload,id);state.busy=false;await refresh();
-      if(!id&&isGeminiEnabled()) await runAi(saved.id);
+    state.busy=true;const clearPending=markFormPending(form,mode==="classify"||mode==="classify-new"?"正在儲存分類…":id?"正在儲存變更…":"正在儲存收藏…");try{const saved=await data.saveResource(payload,id);state.snapshot.resources=id?state.snapshot.resources.map(item=>item.id===id?saved:item):[saved,...state.snapshot.resources];state.busy=false;
       if(mode==="quick"&&(saveAction==="classify"||(!saveAction&&state.snapshot.preferences.captureDetailsPromptEnabled))){state.modal={type:"resource",id:saved.id,mode:"classify"};render();}
       else if(mode==="quick"||mode==="classify-new"){state.modal={type:"saved",id:saved.id};render();toast("收藏已儲存");}
       else {state.modal={type:"details",id:saved.id};render();toast("收藏已更新");}
-    }catch(e){state.busy=false;const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=false;toast(e.message||"儲存失敗，請重試。","error");}return;
+      if(!id&&isGeminiEnabled())void generateAiSuggestions(saved.id);
+    }catch(e){state.busy=false;clearPending();toast(e.message||"儲存失敗，請重試。","error");}return;
   }
   if(form.id==="folder-form"){
     event.preventDefault();const id=form.dataset.id||null, prior=id?folderById(id):null;let name=prior?.isSystem?prior.name:String(formValue(form,"name")).trim();const parentId=prior?.isSystem?prior.parentId:(String(formValue(form,"parentId"))||null);const nameError=form.querySelector('[data-error="name"]');
     nameError.textContent="";if(!name){nameError.textContent="請輸入資料夾名稱。";return;}if(!prior?.isSystem&&duplicateName(name,id,parentId,"folder")){nameError.textContent="同一層的資料夾已經有這個名稱。";return;}
-    try{await data.saveFolder({name,parentId,status:formValue(form,"status")||prior?.status||"待閱讀",dueDate:String(formValue(form,"dueDate"))||null,tagIds:new FormData(form).getAll("tagIds")},id);state.modal=null;await refresh();toast(id?"資料夾已更新":"資料夾已建立");}catch(e){toast(e.message,"error");}return;
+    if(state.busy||form.dataset.pending==="true")return;state.busy=true;const clearPending=markFormPending(form,id?"正在儲存資料夾…":"正在建立資料夾…");
+    try{await data.saveFolder({name,parentId,status:formValue(form,"status")||prior?.status||"待閱讀",dueDate:String(formValue(form,"dueDate"))||null,tagIds:new FormData(form).getAll("tagIds")},id);state.modal=null;state.busy=false;await refresh();toast(id?"資料夾已更新":"資料夾已建立");}catch(e){state.busy=false;clearPending();toast(e.message,"error");}return;
   }
   if(form.id==="tag-form"){
     event.preventDefault();const id=form.dataset.id||null,name=String(formValue(form,"name")).trim(),err=form.querySelector('[data-error="name"]');err.textContent="";if(!name){err.textContent="請輸入標籤名稱。";return;}if(duplicateName(name,id,null,"tag")){err.textContent="這個標籤名稱已存在。";return;}
-    try{await data.saveTag(name,id);state.modal=null;await refresh();toast(id?"標籤已更新":"標籤已建立");}catch(e){toast(e.message,"error");}return;
+    if(state.busy||form.dataset.pending==="true")return;state.busy=true;const clearPending=markFormPending(form,id?"正在儲存標籤…":"正在建立標籤…");
+    try{await data.saveTag(name,id);state.modal=null;state.busy=false;await refresh();toast(id?"標籤已更新":"標籤已建立");}catch(e){state.busy=false;clearPending();toast(e.message,"error");}return;
   }
   if(form.id==="delete-folder-form"){
-    event.preventDefault();try{await data.deleteFolder(form.dataset.id,formValue(form,"targetId")||"inbox");state.modal=null;if(state.route===`folder/${form.dataset.id}`)state.route="folders";location.hash="/folders";await refresh();toast("內容已移轉，資料夾已刪除");}catch(e){toast(e.message,"error");}return;
+    event.preventDefault();if(state.busy||form.dataset.pending==="true")return;state.busy=true;const clearPending=markFormPending(form,"正在移轉並刪除資料夾…");try{await data.deleteFolder(form.dataset.id,formValue(form,"targetId")||"inbox");state.modal=null;if(state.route===`folder/${form.dataset.id}`)state.route="folders";location.hash="/folders";state.busy=false;await refresh();toast("內容已移轉，資料夾已刪除");}catch(e){state.busy=false;clearPending();toast(e.message,"error");}return;
   }
   if(form.id==="delete-account-form"){
-    event.preventDefault();if(formValue(form,"confirmText").trim()!=="刪除"){toast("請輸入「刪除」以確認。","error");return;}try{await data.deleteAccountData();if(isFirebaseConfigured())await signOutGoogle();await data.signOut();state.modal=null;state.snapshot=null;state.aiMessages=[];state.assistantBusy=false;renderLogin();toast(data===firebaseDataService?"雲端資料已刪除":"本機資料已刪除");}catch(e){toast(authErrorMessage(e),"error");}return;
+    event.preventDefault();if(formValue(form,"confirmText").trim()!=="刪除"){toast("請輸入「刪除」以確認。","error");return;}if(state.busy||form.dataset.pending==="true")return;state.busy=true;const clearPending=markFormPending(form,"正在刪除帳號資料…");try{await data.deleteAccountData();if(isFirebaseConfigured())await signOutGoogle();await data.signOut();state.modal=null;state.snapshot=null;state.aiMessages=[];state.assistantBusy=false;state.busy=false;renderLogin();toast(data===firebaseDataService?"雲端資料已刪除":"本機資料已刪除");}catch(e){state.busy=false;clearPending();toast(authErrorMessage(e),"error");}return;
   }
 }
 function duplicateFolderInvalid(id){return !state.snapshot.folders.some(f=>f.id===id);}
@@ -803,6 +856,6 @@ document.addEventListener("input",event=>{
 });
 window.addEventListener("hashchange",()=>{const route=location.hash.replace(/^#\/?/,"")||"home";state.route=route;if(route.startsWith("folder/"))recordFolderVisit(route.split("/")[1]);state.modal=null;render();});
 window.addEventListener("online",()=>{state.online=true;render();});window.addEventListener("offline",()=>{state.online=false;render();});
-document.addEventListener("keydown",event=>{if(event.isComposing||event.keyCode===229||event.target.dataset.searchComposing==="true")return;if(state.modal?.type==="saved"&&event.key==="Enter"){event.preventDefault();state.modal=null;render();return;}if(handleResourceFilterKeydown(event))return;const remove=event.target.closest?.(".url-prefix-remove");if(remove&&(event.key==="Enter"||event.key===" ")){event.preventDefault();remove.click();return;}if(event.key==="Escape"&&state.modal){event.preventDefault();if(state.modal.type==="account-setup")finishAccountSetupNotice();else{state.modal=null;render();}return;}if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){event.preventDefault();if(state.route!=="resources")setRoute("resources");setTimeout(()=>document.querySelector("#main-search")?.focus(),20);}});
+document.addEventListener("keydown",event=>{if(event.isComposing||event.keyCode===229||event.target.dataset.searchComposing==="true")return;if(state.modal?.type==="saved"&&event.key==="Enter"){event.preventDefault();if(state.busy)return;state.modal=null;render();return;}if(handleResourceFilterKeydown(event))return;const remove=event.target.closest?.(".url-prefix-remove");if(remove&&(event.key==="Enter"||event.key===" ")){event.preventDefault();remove.click();return;}if(event.key==="Escape"&&state.modal){event.preventDefault();if(state.busy)return;if(state.modal.type==="account-setup")finishAccountSetupNotice();else{state.modal=null;render();}return;}if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){event.preventDefault();if(state.route!=="resources")setRoute("resources");setTimeout(()=>document.querySelector("#main-search")?.focus(),20);}});
 async function init(){state.route=location.hash.replace(/^#\/?/,"")||"home";try{if(isFirebaseConfigured()){const account=await getCurrentGoogleUser();if(!account){await data.signOut();state.snapshot=null;renderLogin();return;}const accountData=authUserData(account);await data.signIn(accountData);state.snapshot=await data.getSnapshot();queueAccountSetupNotice();maybePromptCloudImport(accountData.uid);}else state.snapshot=await data.getSnapshot();startDailyMotto();state.assistantIncludeLibrary=!!state.snapshot.preferences?.assistantIncludeLibrary;if(state.route.startsWith("folder/"))recordFolderVisit(state.route.split("/")[1]);if(!state.modal)showPendingAccountSetupNotice();render();if(state.route==="home")setTimeout(()=>document.querySelector("#home-capture")?.focus(),0);}catch(e){state.loadError=authErrorMessage(e);render();}}
 init();

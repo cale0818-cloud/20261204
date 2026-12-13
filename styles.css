@@ -88,6 +88,10 @@ html,body,#app,.app-shell,.main-area{background-color:#f5f8f5!important;color:#2
 /* Keep source domains distinct from progress colors and highlight URLs */
 .resource-domain{background:#edf2f5;color:#526b7a}
 .resource-url-text,.detail-url{color:#02C874;font-weight:700}
+.operation-status{display:flex;align-items:center;gap:8px;margin:8px 0;color:#39785d;font-size:13px;font-weight:600;line-height:1.5}
+.operation-status::before{content:"";width:13px;height:13px;flex:none;border:2px solid #cfe2d4;border-top-color:#39785d;border-radius:50%;animation:operation-spin .75s linear infinite}
+.operation-status[hidden]{display:none}
+@keyframes operation-spin{to{transform:rotate(360deg)}}
 .resource-url-text,.detail-url{color:#27A96B}
 .resource-heading>strong{color:#1C5638}
 
