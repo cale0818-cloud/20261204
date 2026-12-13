@@ -385,3 +385,8 @@ html,body,#app,.app-shell,.main-area{background-color:#f5f8f5!important;color:#2
 .progress-guide-list .status-pill{justify-self:start}
 .progress-guide-list li>span:last-child{color:#727c75;font-size:12px;line-height:1.6}
 @media(max-width:560px){.progress-guide-list li{grid-template-columns:92px minmax(0,1fr);gap:8px;padding:9px}.progress-guide-list li>span:last-child{font-size:11px}}
+.tag-manager-link{padding:0;border:0;background:transparent;color:#39785d;font-size:inherit;font-weight:600;text-align:left}
+.tag-manager-link:hover,.detail-tags .tag-link:hover{text-decoration:underline;text-underline-offset:3px}
+.detail-tags .tag-link{padding:0;border:0;border-radius:0;background:transparent;color:#39785d;font:inherit;cursor:pointer}
+.tag-resources-heading{margin-top:12px}
+.tag-folder-results{margin-top:24px}
