@@ -377,12 +377,11 @@ html,body,#app,.app-shell,.main-area{background-color:#f5f8f5!important;color:#2
 .page-heading h1>.status-pill.status-progress{color:#365f96!important;background:#dceafb!important;border-color:#b7cbe7}
 .page-heading h1>.status-pill.status-done{color:#347553!important;background:#dceddf!important;border-color:#b6d4be}
 .page-heading h1>.status-pill.status-paused{color:#626573!important;background:#e1e4ec!important;border-color:#c7ccd6}
-.resource-status-tab-item{display:flex;align-items:center;gap:3px;flex:1;min-width:0}
-.resource-status-tab-item .resource-status-tab{flex:1;min-width:0}
-.resource-status-help{width:25px;height:25px;flex:none;display:grid;place-items:center;border:1px solid #dce6de;border-radius:50%;background:#fff;color:#718277;font-size:13px;font-weight:700;line-height:1}
-.resource-status-help:hover{background:#eef6ef;border-color:#a9c7ae;color:#39785d}
+.progress-guide-help{width:24px;height:24px;flex:none;display:grid;place-items:center;padding:0;border:0;background:transparent;color:#718277}
+.progress-guide-help span{width:13px;height:13px;display:grid;place-items:center;border:1px solid #cbd9ce;border-radius:50%;background:#fff;font-size:9px;font-weight:700;line-height:1}
+.progress-guide-help:hover span{background:#eef6ef;border-color:#a9c7ae;color:#39785d}
 .progress-guide-list{display:grid;gap:10px;margin:18px 0 4px;padding:0;list-style:none}
 .progress-guide-list li{display:grid;grid-template-columns:100px minmax(0,1fr);align-items:center;gap:12px;padding:10px 11px;border:1px solid #edf0ed;border-radius:9px;background:#fbfcfb}
 .progress-guide-list .status-pill{justify-self:start}
 .progress-guide-list li>span:last-child{color:#727c75;font-size:12px;line-height:1.6}
-@media(max-width:560px){.resource-status-tab-item{flex:0 0 auto}.resource-status-tab-item .resource-status-tab{flex:0 0 auto;min-width:104px}.progress-guide-list li{grid-template-columns:92px minmax(0,1fr);gap:8px;padding:9px}.progress-guide-list li>span:last-child{font-size:11px}}
+@media(max-width:560px){.progress-guide-list li{grid-template-columns:92px minmax(0,1fr);gap:8px;padding:9px}.progress-guide-list li>span:last-child{font-size:11px}}
