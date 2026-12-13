@@ -1,7 +1,7 @@
 import { mockDataService, localDate, readLocalDataForCloudMigration } from "./data-service.js";
 import { geminiAiService } from "./ai-service.js?v=assistant-folder-hierarchy-20261212";
 import { getDailyMotto, clearMottoSession } from "./motivational-motto.js?v=daily-motto-combined-nouns-20261212";
-import { parseResourceUrl, normalizeResourceUrl } from "./url-utils.js";
+import { parseResourceUrl, normalizeResourceUrl } from "./url-utils.js?v=source-labels-20261213";
 import { isFirebaseConfigured } from "./firebase-config.js";
 import { getCurrentGoogleUser, signInWithGoogle, signOutGoogle } from "./firebase-auth.js";
 import { firebaseDataService } from "./firebase-data-service.js";
@@ -18,6 +18,8 @@ function readRecentFolderIds() { try { const value=JSON.parse(localStorage.getIt
 const state = { snapshot: null, route: "home", routeHistory: [], query: "", filters: { folder: "", tags: [], source: "", status: DEFAULT_RESOURCE_STATUS, createdFrom: "", createdTo: "", dueFrom: "", dueTo: "", overdue: false }, modal: null, busy: false, assistantBusy: false, aiMessages: [], assistantIncludeLibrary: false, online: navigator.onLine, searchOpen: false, recentFolderIds: readRecentFolderIds(), folderResultsExpanded: false, pendingCloudImport: null, pendingAccountSetupNotice: false, dailyMotto: "" };
 let accountMenuOpen = false;
 let mottoRefreshTimer = null;
+let mottoMarqueeTime = 0;
+let workspaceNavScrollLeft = 0;
 function startDailyMotto(freshLogin = false) {
   if (mottoRefreshTimer) clearTimeout(mottoRefreshTimer);
   if (freshLogin) clearMottoSession();
@@ -51,6 +53,9 @@ const childrenOf = id => state.snapshot.folders.filter(f => f.parentId === id).s
 function descendantIds(id) { const out = new Set([id]); let changed = true; while (changed) { changed = false; for (const f of state.snapshot.folders) if (out.has(f.parentId) && !out.has(f.id)) { out.add(f.id); changed = true; } } return out; }
 function pathForFolder(id) { const path = []; let item = folderById(id); while (item) { path.unshift(item.name); item = folderById(item.parentId); } return path.join(" / "); }
 function sourceFor(value) { const parsed = parseResourceUrl(normalizeResourceUrl(value)); return parsed ? { host: parsed.host, site: parsed.site } : { host: "", site: "" }; }
+function sourceForResource(item) { const source=sourceFor(item?.normalizedUrl||item?.url||""); return {host:source.host||item?.sourceHost||"",site:source.host?source.site:(item?.sourceSite||"")}; }
+function sourceHintHTML(source) { if(!source.host)return ""; const domain=source.site&&source.site.toLowerCase()!==source.host.toLowerCase()?` <span class="source-domain-label">網域：${esc(source.host)}</span>`:""; return `來源網站：<span class="source-chip">${esc(source.site||source.host)}</span>${domain}`; }
+function sourcePreviewHTML(source, value="") { if(source.host)return `${icon("external",15)}<span>來源網站</span><strong>${esc(source.site||source.host)}</strong>${source.site&&source.site.toLowerCase()!==source.host.toLowerCase()?`<small class="source-preview-domain">網域：${esc(source.host)}</small>`:""}`; return `${icon(value?"book":"external",15)}<span>${value?"文字內容":"來源網站"}</span><small>${value?"將以文字保存":"輸入網址或文字"}</small>`; }
 function resourceNotes(item) {
   const title = String(item?.title || "").trim(), description = String(item?.description || "").trim();
   if (!title || description === title || description.startsWith(`${title}\n`)) return description || title;
@@ -121,7 +126,17 @@ function accountMenuHTML() {
 function render() {
   if (state.loadError && !state.snapshot) { app.innerHTML = `<main class="center-state"><section class="error-panel"><div class="brand-mark">${icon("book", 25)}</div><h1>暫時無法載入資料</h1><p>${esc(state.loadError)}</p><button class="button button-primary" data-action="retry">重新載入</button></section></main>`; return; }
   if (!state.snapshot?.user) { renderLogin(); return; }
-  app.innerHTML = `${state.online ? "" : `<div class="offline-banner">${icon("clock", 16)} 離線中：操作不會保存，請在重新連線後重試。</div>`}<div class="app-shell"><main class="main-area"><header class="topbar"><button class="topbar-brand" data-route="home" aria-label="回到首頁"><span class="brand-mark">${icon("book", 21)}</span><span>拾鏈 <small>LINKKEEPER</small></span></button><div class="motto-marquee" role="status" aria-label="勵志小語：${esc(state.dailyMotto)}"><div class="motto-track"><span>勵志小語：${esc(state.dailyMotto)}</span><span aria-hidden="true">勵志小語：${esc(state.dailyMotto)}</span></div></div><div class="top-actions">${accountMenuHTML()}</div></header><nav class="workspace-nav" aria-label="工作區選單">${workspaceNav()}</nav><section class="page-content">${pageContent()}</section></main></div>${state.modal ? modalHTML() : ""}`;
+  const currentMottoAnimation = app.querySelector(".motto-track")?.getAnimations().find(animation => animation.animationName === "motto-marquee");
+  if (currentMottoAnimation?.currentTime != null && Number.isFinite(Number(currentMottoAnimation.currentTime))) mottoMarqueeTime = Number(currentMottoAnimation.currentTime);
+  const currentWorkspaceNav = app.querySelector(".workspace-nav");
+  if (currentWorkspaceNav) workspaceNavScrollLeft = currentWorkspaceNav.scrollLeft;
+  const routeTheme = state.route.startsWith("folder/") ? "folders" : state.route;
+  const homeSky = routeTheme === "home" ? `<div class="home-sky-clouds" aria-hidden="true"><span class="home-cloud home-cloud-one"></span><span class="home-cloud home-cloud-two"></span><span class="home-cloud home-cloud-three"></span></div>` : "";
+  app.innerHTML = `${state.online ? "" : `<div class="offline-banner">${icon("clock", 16)} 離線中：操作不會保存，請在重新連線後重試。</div>`}<div class="app-shell"><main class="main-area route-${routeTheme}">${homeSky}<header class="topbar"><button class="topbar-brand" data-route="home" aria-label="回到首頁"><span class="brand-mark">${icon("book", 21)}</span><span>拾鏈 <small>LINKKEEPER</small></span></button><div class="motto-marquee" role="status" aria-label="勵志小語：${esc(state.dailyMotto)}"><div class="motto-track"><span>勵志小語：${esc(state.dailyMotto)}</span><span aria-hidden="true">勵志小語：${esc(state.dailyMotto)}</span></div></div><div class="top-actions">${accountMenuHTML()}</div></header><nav class="workspace-nav" aria-label="工作區選單">${workspaceNav()}</nav><section class="page-content">${pageContent()}</section></main></div>${state.modal ? modalHTML() : ""}`;
+  const mottoTrack = app.querySelector(".motto-track");
+  if (mottoTrack && mottoMarqueeTime > 0) mottoTrack.style.animationDelay = `-${mottoMarqueeTime}ms`;
+  const workspaceNav = app.querySelector(".workspace-nav");
+  if (workspaceNav) workspaceNav.scrollLeft = workspaceNavScrollLeft;
   if (state.route === "assistant") assistantContextPreview();
 }
 function renderLogin() {
@@ -158,7 +173,7 @@ function pageContent() {
   if (state.route === "assistant") return assistantPage();
   return dashboard();
 }
-function pageHeader(eyebrow, title, description, action = "") { const backButton = state.route.startsWith("folder/") ? `<button class="page-back" data-action="back-route" aria-label="返回上一頁" title="返回上一頁">${icon("back", 18)}</button>` : ""; const pathLabel = state.route.startsWith("folder/") ? eyebrow.replaceAll(" / ", " > ") : eyebrow; return `<div class="page-heading"><div class="page-heading-main">${backButton}<div class="page-heading-copy"><span class="eyebrow">${pathLabel}</span><h1>${title}</h1><p>${description}</p></div></div>${action}</div>`; }
+function pageHeader(eyebrow, title, description, action = "") { const backButton = state.route.startsWith("folder/") ? `<button class="page-back" data-action="back-route" aria-label="返回上一頁" title="返回上一頁">${icon("back", 18)}</button>` : ""; const pathLabel = state.route.startsWith("folder/") ? eyebrow.replaceAll(" / ", " > ") : eyebrow; const landscapeClass = state.route === "home" ? "" : " page-heading-landscape"; return `<div class="page-heading${landscapeClass}"><div class="page-heading-main">${backButton}<div class="page-heading-copy"><span class="eyebrow">${pathLabel}</span><h1>${title}</h1><p>${description}</p></div></div>${action}</div>`; }
 function dashboard() {
   const name = esc(user().displayName?.split(" ")[0] || "朋友");
   return `<div class="home-welcome"><span class="eyebrow">你好 :D，${name}</span><h1>今天要開始行動了嗎？</h1><p>貼上網址後按 Enter 儲存；開啟自動分類時，接著可補上資料夾、標籤、進度和期限。</p><form id="home-capture-form" class="home-capture-form"><input id="home-capture" name="capture" type="text" autocomplete="off" placeholder="貼上網址，或輸入一段文字…" aria-label="輸入網址或文字新增收藏" autofocus><kbd>Enter</kbd><textarea id="home-description" name="description" rows="3" maxlength="2000" placeholder="描述與筆記（選填）" aria-label="描述與筆記，選填"></textarea><button type="button" class="button button-quiet home-classify-button" data-action="home-classify">進入分類 ${icon("arrow", 16)}</button></form></div>`;
@@ -175,11 +190,12 @@ function resourceRow(item) {
   const folder = folderById(item.folderId), tags = item.tagIds.map(tagById).filter(Boolean);
   const parsedUrl = parseResourceUrl(item.normalizedUrl) || parseResourceUrl(normalizeResourceUrl(item.url));
   const host = parsedUrl?.host || "";
+  const folderPath = folder ? pathForFolder(folder.id).replaceAll(" / ", " > ") : "收件匣";
   const displayUrl = parsedUrl ? item.url.replace(/^https?:\/\//i, "").replace(/^www\./i, "") : item.url;
   const notes = resourceNotes(item);
   const overdue = isPastDue(item);
   const dueText = item.dueDate && !overdue ? `期限 · ${fmtDate(item.dueDate)}` : "";
-  return `<article class="resource-row ${statusClass(item.status)}"><button class="resource-main" data-action="detail" data-id="${item.id}"><span class="sr-only">進度：${esc(item.status)}</span><span class="resource-copy"><small class="resource-url"><span class="resource-url-note"><span class="resource-url-text">${esc(displayUrl)}</span><span class="resource-folder">${esc(folder?.name || "收件匣")}</span></span></small>${host || dueText ? `<span class="resource-heading">${host ? `<span class="resource-domain">${esc(host)}</span>` : ""}${dueText ? `<span class="meta-date">${esc(dueText)}</span>` : ""}</span>` : ""}${notes ? `<span class="resource-description">${esc(notes)}</span>` : ""}${tags.length ? `<span class="resource-tags">${tags.map(t => `<span class="tag-chip">#${esc(t.name)}</span>`).join("")}</span>` : ""}${overdue ? `<span class="resource-bottom-meta"><span class="meta-date overdue-date">期限： ${fmtDate(item.dueDate)}</span></span>` : ""}</span></button></article>`;
+  return `<article class="resource-row ${statusClass(item.status)}"><button class="resource-main" data-action="detail" data-id="${item.id}"><span class="sr-only">進度：${esc(item.status)}</span><span class="resource-copy"><small class="resource-url"><span class="resource-url-note"><span class="resource-url-text">${esc(displayUrl)}</span></span></small><small class="resource-folder-path"><span aria-hidden="true">→</span><span>${esc(folderPath)}</span></small>${host || dueText ? `<span class="resource-heading">${host ? `<span class="resource-domain">${esc(host)}</span>` : ""}${dueText ? `<span class="meta-date">${esc(dueText)}</span>` : ""}</span>` : ""}${notes ? `<span class="resource-description">${esc(notes)}</span>` : ""}${tags.length ? `<span class="resource-tags">${tags.map(t => `<span class="tag-chip">#${esc(t.name)}</span>`).join("")}</span>` : ""}${overdue ? `<span class="resource-bottom-meta"><span class="meta-date overdue-date">期限： ${fmtDate(item.dueDate)}</span></span>` : ""}</span></button></article>`;
 }
 function hasResourceFilters() {
   return !!state.query.trim() || Object.entries(state.filters).some(([key, value]) => key !== "status" && (Array.isArray(value) ? value.length > 0 : !!value));
@@ -190,12 +206,13 @@ function resourcesForStatus(status) {
   return state.snapshot.resources.filter(r => {
     const folder = folderById(r.folderId);
     const tags = r.tagIds.map(tagById).filter(Boolean);
+    const source = sourceForResource(r);
     const inFolder = !f.folder || descendantIds(f.folder).has(r.folderId);
-    const text = [r.url, resourceNotes(r), folder?.name, pathForFolder(r.folderId), r.sourceSite, ...tags.map(tag => tag.name)].join(" ").toLocaleLowerCase();
+    const text = [r.url, resourceNotes(r), folder?.name, pathForFolder(r.folderId), source.site, source.host, ...tags.map(tag => tag.name)].join(" ").toLocaleLowerCase();
     return (!q || text.includes(q))
       && inFolder
       && (!f.tags.length || f.tags.some(id => r.tagIds.includes(id)))
-      && (!f.source || r.sourceSite === f.source)
+      && (!f.source || source.site === f.source)
       && r.status === status
       && (!f.createdFrom || r.createdAt.slice(0, 10) >= f.createdFrom)
       && (!f.createdTo || r.createdAt.slice(0, 10) <= f.createdTo)
@@ -207,7 +224,7 @@ function resourcesForStatus(status) {
 function resourceStatusCount(status) { return resourcesForStatus(status).length; }
 function resourceFilterOptions(key) {
   if (key === "folder") return [{ value: "", label: "所有資料夾" }, ...state.snapshot.folders.map(folder => ({ value: folder.id, label: pathForFolder(folder.id) }))];
-  if (key === "source") return [{ value: "", label: "所有來源" }, ...[...new Set(state.snapshot.resources.map(resource => resource.sourceSite).filter(Boolean))].sort().map(source => ({ value: source, label: source }))];
+  if (key === "source") return [{ value: "", label: "所有來源" }, ...[...new Set(state.snapshot.resources.map(resource => sourceForResource(resource).site).filter(Boolean))].sort().map(source => ({ value: source, label: source }))];
   return state.snapshot.tags.map(tag => ({ value: tag.id, label: `#${tag.name}` }));
 }
 function resourceFilterOptionsHTML(key) {
@@ -467,11 +484,11 @@ function resourceForm(m) {
     <span class="eyebrow">${classify?"再整理一下":classifyNew?"新增並分類":edit?"更新收藏資料":"快速收好"}</span>
     <h2>${classify?"補上分類與進度":classifyNew?"進入分類":edit?"編輯收藏":"新增收藏"}</h2>
     <p class="modal-copy">${classify?"也可以略過，之後再到收藏詳情編輯。":classifyNew?"設定資料夾、標籤、進度和期限，再儲存收藏。":"先保存網址，想記下的內容都寫在敘述裡。"}</p>
-    <label class="field-label">網址 <span class="required-mark">必填</span><div class="url-entry"><span class="url-auto-prefix" hidden><span data-prefix-text></span><span class="url-prefix-remove" data-action="remove-url-prefix" role="button" tabindex="0" aria-label="移除系統補上的網址前綴" title="移除系統補上的前綴">${icon("close",13)}</span></span><input name="url" type="text" required maxlength="2048" inputmode="text" placeholder="網址或文字內容，例如 example.com/article" value="${esc(c.url)}"></div>
-    <small class="field-hint">${c.url?(src.host?`來源網站：<span class="source-chip">${esc(src.site)}</span> ${esc(src.host)}`:"未辨識為網址，將以原文保存。") :"可輸入網址或一般文字；網址可省略 http:// 或 https://"}</small><span class="field-error" data-error="url"></span></label>
+    <label class="field-label">網址 <span class="required-mark">必填</span><div class="url-entry"><span class="url-auto-prefix" hidden><span data-prefix-text></span><span class="url-prefix-remove" data-action="remove-url-prefix" role="button" tabindex="0" aria-label="移除系統補上的網址前綴" title="移除系統補上的前綴">${icon("close",13)}</span></span><input name="url" type="text" required maxlength="2048" inputmode="text" placeholder="網址或文字內容，例如 username.github.io/project/" value="${esc(c.url)}"></div>
+    <small class="field-hint">${c.url?(src.host?sourceHintHTML(src):"未辨識為網址，將以原文保存。") :"可輸入網址或一般文字；網址可省略 http:// 或 https://"}</small><span class="field-error" data-error="url"></span></label>
     <label class="field-label">描述與筆記 <span class="optional-mark">選填</span><textarea name="description" rows="4" maxlength="2000" placeholder="可寫用途、重點、提醒或想記下的內容…">${esc(c.description)}</textarea></label>
     ${full?`<div class="form-two-col"><label class="field-label">資料夾<select name="folderId">${state.snapshot.folders.map(f=>`<option value="${f.id}" ${c.folderId===f.id?"selected":""}>${esc(pathForFolder(f.id))}</option>`).join("")}</select></label><label class="field-label">進度<select name="status">${["待閱讀","進行中","已完成","暫不處理"].map(s=>`<option ${c.status===s?"selected":""}>${s}</option>`).join("")}</select></label><label class="field-label">期限 <span class="optional-mark">選填</span><input name="dueDate" type="date" value="${esc(c.dueDate||"")}"></label></div>${tagEditorHTML(c.tagIds)}`:""}
-    <div class="source-preview">${icon(src.site?"external":"book",15)}<span>${src.site?"來源網站":c.url?"文字內容":"來源網站"}</span>${src.site?`<strong>${esc(src.site)}</strong>`:`<small>${c.url?"將以文字保存":"輸入網址或文字"}</small>`}</div>
+    <div class="source-preview">${sourcePreviewHTML(src,c.url)}</div>
     <div class="modal-footer">${classify?`<button type="button" class="button button-quiet" data-action="skip-classification" data-id="${item.id}">略過分類</button><button type="submit" class="button button-primary">儲存分類 ${icon("arrow",16)}</button>`:classifyNew?`<button type="button" class="button button-quiet" data-action="close-modal">取消</button><button type="submit" class="button button-primary">儲存收藏 ${icon("check",16)}</button>`:edit?`<span class="footer-spacer"></span><button type="button" class="button button-quiet" data-action="close-modal">取消</button><button type="submit" class="button button-primary">儲存變更</button>`:`<button type="submit" class="button button-quiet" data-save-action="stash">暫存進收藏</button><button type="submit" class="button button-primary" data-save-action="classify">進行分類 ${icon("arrow",16)}</button>`}</div>
   </form>`;
 }
@@ -485,7 +502,8 @@ function folderDeleteForm(m, foot) { const f=folderById(m.id), ids=descendantIds
 function detailModal(m) {
   const r=state.snapshot.resources.find(x=>x.id===m.id); if(!r)return `<h2>找不到這筆收藏</h2>`; const tags=r.tagIds.map(tagById).filter(Boolean), ai=isGeminiEnabled();
   const openUrl=r.normalizedUrl||parseResourceUrl(normalizeResourceUrl(r.url))?.url||"", notes=resourceNotes(r);
-  return `<div class="detail-topline"><span class="source-chip">${esc(r.sourceSite||"文字內容")}</span><span class="status-pill ${statusClass(r.status)}"><i></i>${esc(r.status)}</span></div>${openUrl?`<a class="detail-url" href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.url)} ${icon("external",15)}</a>`:`<span class="detail-url detail-url-text">${esc(r.url)}</span>`}<div class="detail-grid"><div><span>資料夾</span><strong>${esc(pathForFolder(r.folderId)||"收件匣")}</strong></div><div class="${isPastDue(r)?"overdue-deadline":""}"><span>期限${isPastDue(r)?"：":""}</span><strong>${r.dueDate?fmtDate(r.dueDate):"未設定"}</strong></div><div><span>加入日期</span><strong>${fmtDate(r.createdAt.slice(0,10))}</strong></div><div><span>來源網域</span><strong>${esc(r.sourceHost||"純文字內容")}</strong></div>${notes?`<div class="detail-summary"><span>簡述與筆記</span><p>${esc(notes)}</p></div>`:""}</div><div class="detail-tags"><span>使用者標籤</span>${tags.length?tags.map(t=>`<span class="tag-chip">#${esc(t.name)}</span>`).join(""):`<small class="muted-text">尚未套用標籤</small>`}</div>${r.aiSummary||r.aiSuggestedTags.length?`<section class="ai-result"><div class="ai-result-heading">${icon("spark",17)}<strong>AI 建議</strong><span>僅供參考</span></div>${r.aiSummary?`<p>${esc(r.aiSummary)}</p><button class="text-button" data-action="adopt-summary" data-id="${r.id}">採用摘要至描述 ${icon("arrow",14)}</button>`:""}${r.aiSuggestedTags.map(t=>`<button class="suggested-tag" data-action="adopt-ai-tag" data-id="${r.id}" data-tag="${esc(t)}">+#${esc(t)}</button>`).join("")}</section>`:""}${ai?"":`<p class="ai-disabled-note">AI 建議目前關閉，可至設定查看資料使用說明。</p>`}<div class="detail-footer"><select class="status-quick-select" data-action="quick-status" data-id="${r.id}">${["待閱讀","進行中","已完成","暫不處理"].map(s=>`<option ${r.status===s?"selected":""}>${s}</option>`).join("")}</select><button class="button button-quiet" data-action="edit-resource" data-id="${r.id}">${icon("edit",16)}編輯</button><button class="button button-danger-outline" data-action="delete-resource" data-id="${r.id}">${icon("trash",16)}刪除</button></div>`;
+  const source=sourceForResource(r);
+  return `<div class="detail-topline">${source.site?`<span class="source-chip">${esc(source.site)}</span>`:`<span class="source-chip">文字內容</span>`}<span class="status-pill ${statusClass(r.status)}"><i></i>${esc(r.status)}</span></div>${openUrl?`<a class="detail-url" href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.url)} ${icon("external",15)}</a>`:`<span class="detail-url detail-url-text">${esc(r.url)}</span>`}<div class="detail-grid"><div><span>資料夾</span><button type="button" class="detail-folder-link" data-folder="${esc(r.folderId || "inbox")}">${esc(pathForFolder(r.folderId)||"收件匣")}</button></div><div class="${isPastDue(r)?"overdue-deadline":""}"><span>期限${isPastDue(r)?"：":""}</span><strong>${r.dueDate?fmtDate(r.dueDate):"未設定"}</strong></div><div><span>加入日期</span><strong>${fmtDate(r.createdAt.slice(0,10))}</strong></div><div><span>來源網域</span><strong>${esc(source.host||"純文字內容")}</strong></div>${notes?`<div class="detail-summary"><span>簡述與筆記</span><p>${esc(notes)}</p></div>`:""}</div><div class="detail-tags"><span>使用者標籤</span>${tags.length?tags.map(t=>`<span class="tag-chip">#${esc(t.name)}</span>`).join(""):`<small class="muted-text">尚未套用標籤</small>`}</div>${r.aiSummary||r.aiSuggestedTags.length?`<section class="ai-result"><div class="ai-result-heading">${icon("spark",17)}<strong>AI 建議</strong><span>僅供參考</span></div>${r.aiSummary?`<div class="ai-suggestion-block"><strong class="ai-suggestion-label">摘要建議</strong><p>${esc(r.aiSummary)}</p><button type="button" class="button button-quiet button-small" data-action="adopt-summary" data-id="${r.id}">採用摘要至描述</button></div>`:""}${r.aiSuggestedTags.length?`<div class="ai-suggestion-block"><strong class="ai-suggestion-label">標籤建議</strong><div class="ai-suggested-tags">${r.aiSuggestedTags.map(t=>`<button type="button" class="suggested-tag" data-action="adopt-ai-tag" data-id="${r.id}" data-tag="${esc(t)}">套用 #${esc(t)}</button>`).join("")}</div></div>`:""}</section>`:""}${ai?"":`<p class="ai-disabled-note">AI 建議目前關閉，可至設定查看資料使用說明。</p>`}<div class="detail-footer"><select class="status-quick-select" data-action="quick-status" data-id="${r.id}">${["待閱讀","進行中","已完成","暫不處理"].map(s=>`<option ${r.status===s?"selected":""}>${s}</option>`).join("")}</select><button class="button button-quiet" data-action="edit-resource" data-id="${r.id}">${icon("edit",16)}編輯</button><button class="button button-danger-outline" data-action="delete-resource" data-id="${r.id}">${icon("trash",16)}刪除</button></div>`;
 }
 
 async function handleClick(event) {
@@ -779,8 +797,8 @@ document.addEventListener("input",event=>{
     const input=event.target;
     if(input.dataset.autoPrefix&&(/^https?:\/\//i.test(input.value)||!parseResourceUrl(normalizeResourceUrl(input.value)))){delete input.dataset.autoPrefix;const chip=input.closest(".url-entry")?.querySelector(".url-auto-prefix");if(chip)chip.hidden=true;}
     const hint=input.closest(".field-label")?.querySelector(".field-hint"), source=sourceFor(input.value), hasValue=!!input.value.trim();
-    if(hint)hint.innerHTML=source.host?`來源網站：<span class="source-chip">${esc(source.site)}</span> ${esc(source.host)}`:hasValue?"未辨識為網址，將以原文保存。":"可輸入網址或一般文字；網址可省略 http:// 或 https://";
-    const preview=input.form.querySelector(".source-preview");if(preview)preview.innerHTML=`${icon(source.site?"external":hasValue?"book":"external",15)}<span>${source.site?"來源網站":hasValue?"文字內容":"來源網站"}</span>${source.site?`<strong>${esc(source.site)}</strong>`:`<small>${hasValue?"將以文字保存":"輸入網址或文字"}</small>`}`;
+    if(hint)hint.innerHTML=source.host?sourceHintHTML(source):hasValue?"未辨識為網址，將以原文保存。":"可輸入網址或一般文字；網址可省略 http:// 或 https://";
+    const preview=input.form.querySelector(".source-preview");if(preview)preview.innerHTML=sourcePreviewHTML(source,input.value);
   }
 });
 window.addEventListener("hashchange",()=>{const route=location.hash.replace(/^#\/?/,"")||"home";state.route=route;if(route.startsWith("folder/"))recordFolderVisit(route.split("/")[1]);state.modal=null;render();});

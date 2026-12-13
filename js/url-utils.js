@@ -13,7 +13,8 @@ export function parseResourceUrl(value) {
     const isIpAddress = url.hostname.startsWith("[") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(url.hostname);
     if (!url.hostname.includes(".") && url.hostname !== "localhost" && !isIpAddress) return null;
     const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    return { url: url.href, host, site: siteAliases[host] || host };
+    const isGitHubPagesHost = host === "github.io" || host.endsWith(".github.io");
+    return { url: url.href, host, site: siteAliases[host] || (isGitHubPagesHost ? "GitHub" : host) };
   } catch { return null; }
 }
 
